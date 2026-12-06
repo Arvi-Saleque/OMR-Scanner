@@ -1,12 +1,14 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'services/app_state.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/text_rasterizer.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await AppState.instance.load();
   runApp(const OmrApp());
 }
 

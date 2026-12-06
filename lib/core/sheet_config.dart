@@ -40,6 +40,32 @@ class SheetConfig {
         assert(subjectCodeDigits >= 0 && subjectCodeDigits <= 4),
         assert(setCount >= 0 && setCount <= 4);
 
+  Map<String, dynamic> toJson() => {
+        'examId': examId,
+        'institution': institution,
+        'examTitle': examTitle,
+        'subject': subject,
+        'className': className,
+        'questionCount': questionCount,
+        'optionCount': optionCount,
+        'rollDigits': rollDigits,
+        'subjectCodeDigits': subjectCodeDigits,
+        'setCount': setCount,
+      };
+
+  factory SheetConfig.fromJson(Map<String, dynamic> j) => SheetConfig(
+        examId: j['examId'] as String,
+        institution: j['institution'] as String? ?? '',
+        examTitle: j['examTitle'] as String? ?? '',
+        subject: j['subject'] as String? ?? '',
+        className: j['className'] as String? ?? '',
+        questionCount: j['questionCount'] as int,
+        optionCount: j['optionCount'] as int? ?? 4,
+        rollDigits: j['rollDigits'] as int? ?? 6,
+        subjectCodeDigits: j['subjectCodeDigits'] as int? ?? 3,
+        setCount: j['setCount'] as int? ?? 4,
+      );
+
   /// Compact payload printed in the sheet's QR code.
   String toQrPayload() => [
         'OMR$layoutVersion',

@@ -72,9 +72,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
       _toast('সেট কোড বেছে নিন');
       return;
     }
-    final answers = [
+    final answers = <int?>[
       for (final g in widget.reading.of(FieldKind.question))
-        _overrides.containsKey(g.group.index) ? _overrides[g.group.index] : g.value,
+        if (_overrides.containsKey(g.group.index))
+          _overrides[g.group.index] ?? invalidAnswer
+        else if (g.value != null)
+          g.value
+        else
+          g.status == GroupStatus.blank ? null : invalidAnswer,
     ];
     final replaced = AppState.instance.saveResult(
       widget.exam,
@@ -83,7 +88,6 @@ class _ReviewScreenState extends State<ReviewScreen> {
         subjectCode: _subjectCode.text.trim(),
         setIndex: _set,
         answers: answers,
-        grade: _grade(),
         reviewedCount: _flagged.length + (_rollUnclear ? 1 : 0),
       ),
     );

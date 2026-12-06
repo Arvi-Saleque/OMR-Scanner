@@ -13,6 +13,10 @@ class AnswerKey {
 
 enum AnswerOutcome { correct, wrong, blank, invalid }
 
+/// Stored answer meaning "marked, but not countable" (multiple marks or an
+/// unclear mark the teacher cancelled). `null` means left blank.
+const int invalidAnswer = -1;
+
 class GradeResult {
   final List<AnswerOutcome> outcomes;
   final double score;
@@ -50,4 +54,32 @@ GradeResult grade(
     outcomes.add(o);
   }
   return GradeResult(outcomes, score, marksPerQuestion * outcomes.length);
+}
+
+/// Grades stored answers (option index, null = blank, [invalidAnswer]).
+GradeResult gradeAnswers(
+  List<int?> answers,
+  AnswerKey key, {
+  double marksPerQuestion = 1,
+  double negativePerWrong = 0,
+}) {
+  final outcomes = <AnswerOutcome>[];
+  var score = 0.0;
+  for (var q = 0; q < answers.length; q++) {
+    final a = answers[q];
+    final AnswerOutcome o;
+    if (a == null) {
+      o = AnswerOutcome.blank;
+    } else if (a == invalidAnswer) {
+      o = AnswerOutcome.invalid;
+    } else {
+      o = q < key.correct.length && key.correct[q].contains(a)
+          ? AnswerOutcome.correct
+          : AnswerOutcome.wrong;
+    }
+    if (o == AnswerOutcome.correct) score += marksPerQuestion;
+    if (o == AnswerOutcome.wrong) score -= negativePerWrong;
+    outcomes.add(o);
+  }
+  return GradeResult(outcomes, score, marksPerQuestion * answers.length);
 }

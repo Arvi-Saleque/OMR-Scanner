@@ -4,6 +4,7 @@ import '../../core/grading.dart';
 import '../../core/sheet_config.dart';
 import '../../models/exam.dart';
 import '../../services/app_state.dart';
+import '../../services/export_service.dart';
 import '../../services/sheet_printer.dart';
 import 'answer_key_screen.dart';
 import 'scan_screen.dart';
@@ -16,7 +17,19 @@ class ExamScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = exam.config;
     return Scaffold(
-      appBar: AppBar(title: Text(c.examTitle)),
+      appBar: AppBar(
+        title: Text(c.examTitle),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: (v) => _menu(context, v),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'xlsx', child: Text('ফলাফল Excel এ')),
+              PopupMenuItem(value: 'pdf', child: Text('ফলাফল PDF এ')),
+              PopupMenuItem(value: 'delete', child: Text('পরীক্ষা মুছে ফেলুন')),
+            ],
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => Navigator.push(
             context, MaterialPageRoute(builder: (_) => ScanScreen(exam: exam))),
@@ -68,11 +81,65 @@ class ExamScreen extends StatelessWidget {
                 padding: EdgeInsets.all(24),
                 child: Text('এখনো কোনো খাতা স্ক্যান হয়নি।'),
               ),
-            for (final r in exam.results) _ResultTile(exam: exam, record: r),
+            if (exam.results.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Row(children: [
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () => _menu(context, 'xlsx'),
+                      icon: const Icon(Icons.table_chart_outlined),
+                      label: const Text('Excel'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () => _menu(context, 'pdf'),
+                      icon: const Icon(Icons.picture_as_pdf_outlined),
+                      label: const Text('PDF'),
+                    ),
+                  ),
+                ]),
+              ),
+            for (final r in exam.sortedResults) _ResultTile(exam: exam, record: r),
           ],
         ),
       ),
     );
+  }
+}
+
+extension on ExamScreen {
+  Future<void> _menu(BuildContext context, String v) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (v == 'delete') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('পরীক্ষা মুছে ফেলবেন?'),
+          content: Text('এই পরীক্ষার ${toBanglaNumber(exam.results.length)}টি ফলাফলও মুছে যাবে।'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('মুছুন')),
+          ],
+        ),
+      );
+      if (ok == true && context.mounted) {
+        AppState.instance.deleteExam(exam);
+        Navigator.pop(context);
+      }
+      return;
+    }
+    if (exam.results.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('এখনো কোনো ফলাফল নেই')));
+      return;
+    }
+    try {
+      await shareResults(exam, pdf: v == 'pdf');
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('ফাইল বানানো যায়নি: $e')));
+    }
   }
 }
 
@@ -83,9 +150,22 @@ class _ResultTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final g = record.grade;
+    final g = exam.gradeOf(record);
     final set = record.setIndex == null ? '' : '  সেট ${banglaOptions[record.setIndex!]}';
     return ListTile(
+      onLongPress: () async {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('রোল ${record.roll} এর ফলাফল মুছবেন?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('মুছুন')),
+            ],
+          ),
+        );
+        if (ok == true) AppState.instance.deleteResult(exam, record);
+      },
       leading: CircleAvatar(
         child: Text(g == null ? '–' : _fmt(g.score), style: const TextStyle(fontSize: 14)),
       ),
