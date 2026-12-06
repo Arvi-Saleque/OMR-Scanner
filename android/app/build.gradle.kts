@@ -29,11 +29,24 @@ android {
         versionName = flutter.versionName
     }
 
+    // One fixed key for every build (CI and local), so a new APK installs as
+    // an update and keeps the saved data. The repo is private; anyone with
+    // access to it can sign builds with this key.
+    signingConfigs {
+        create("omr") {
+            storeFile = file("omr-release.jks")
+            storePassword = "omrscanner"
+            keyAlias = "omr"
+            keyPassword = "omrscanner"
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("omr")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("omr")
         }
     }
 }
