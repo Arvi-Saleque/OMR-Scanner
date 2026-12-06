@@ -284,7 +284,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   Widget _flagRow(GroupReading f, SheetConfig cfg) {
     final q = f.group.index;
-    final why = f.status == GroupStatus.multiple ? 'একাধিক ভরাট' : 'অস্পষ্ট দাগ';
+    final why = f.status != GroupStatus.multiple
+        ? 'অস্পষ্ট দাগ'
+        : (f.marked.length > 1 ? 'একাধিক ভরাট\n(বাতিল)' : 'পাশের ঘরে দাগ\n(বাতিল)');
     final chosen = _overrides.containsKey(q);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -340,7 +342,8 @@ class _SheetPainter extends CustomPainter {
         final Color? color;
         if (overridden) {
           color = overrides[q] == g.group.bubbles[i].value ? Colors.purple : null;
-        } else if (g.marked.contains(i) || (g.needsReview && g.bestGuess == i)) {
+        } else if (g.marked.contains(i) ||
+            (g.needsReview && (g.bestGuess == i || g.touched.contains(i)))) {
           color = g.needsReview ? Colors.orange : Colors.green;
         } else {
           color = null;

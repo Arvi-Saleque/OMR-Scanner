@@ -36,6 +36,15 @@ def fill_bubble(img, x, y, rng, kind="full", color=(30, 30, 30)):
         cv2.fillPoly(img, [np.array(pts, np.int32)], color, lineType=cv2.LINE_AA)
     elif kind == "tick":  # a small light mark / dot
         cv2.circle(img, (int(cx), int(cy)), int(R * 0.45 * PX), color, -1, cv2.LINE_AA)
+    elif kind == "stray":  # a short accidental pen stroke (~5-10% of the centre)
+        ang = rng.uniform(0, math.pi)
+        ln = rng.uniform(1.0, 1.6) * PX / 2
+        ox, oy = rng.uniform(-0.6, 0.6, 2) * PX
+        p1 = (int(cx + ox - ln * math.cos(ang)), int(cy + oy - ln * math.sin(ang)))
+        p2 = (int(cx + ox + ln * math.cos(ang)), int(cy + oy + ln * math.sin(ang)))
+        cv2.line(img, p1, p2, color, max(2, int(0.45 * PX)), cv2.LINE_AA)
+    elif kind == "smudge":  # light dirt / finger smudge, not ink
+        cv2.circle(img, (int(cx), int(cy)), int(R * 0.8 * PX), (205, 205, 205), -1, cv2.LINE_AA)
     elif kind == "erased":  # rubbed-out pencil: faint gray
         cv2.circle(img, (int(cx), int(cy)), int(R * 0.9 * PX), (175, 175, 175), -1, cv2.LINE_AA)
 
@@ -66,6 +75,16 @@ def make_case(name, seed, rot=0, tilt=0.12, shadow=0.0, curl=0.0, pen=(30, 30, 3
                 fill_bubble(img, *bubbles[a][:2], rng, color=pen)
                 fill_bubble(img, *bubbles[b][:2], rng, "erased")
                 exp.update(status="ok_or_uncertain", value=int(bubbles[a][2]))
+            elif r < 0.22:
+                a, b = rng.choice(len(bubbles), 2, replace=False)
+                fill_bubble(img, *bubbles[a][:2], rng, color=pen)
+                fill_bubble(img, *bubbles[b][:2], rng, "stray", color=pen)
+                exp.update(status="multiple", value=None)
+            elif r < 0.27:
+                a, b = rng.choice(len(bubbles), 2, replace=False)
+                fill_bubble(img, *bubbles[a][:2], rng, color=pen)
+                fill_bubble(img, *bubbles[b][:2], rng, "smudge")
+                exp.update(status="ok", value=int(bubbles[a][2]))
             else:
                 a = rng.integers(len(bubbles))
                 fill_bubble(img, *bubbles[a][:2], rng, color=pen)

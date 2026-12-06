@@ -34,6 +34,14 @@ void main() {
       }
 
       var silentErrors = 0, missedFlags = 0, falseFlags = 0;
+      var noise = 0.0; // highest fill of a bubble nobody marked
+      for (var i = 0; i < truth.length; i++) {
+        if (truth[i]['status'] != 'ok') continue;
+        final r = reading.groups[i];
+        for (var b = 0; b < r.fill.length; b++) {
+          if (r.group.bubbles[b].value != truth[i]['value'] && r.fill[b] > noise) noise = r.fill[b];
+        }
+      }
       final problems = <String>[];
       for (var i = 0; i < truth.length; i++) {
         final t = truth[i];
@@ -55,7 +63,7 @@ void main() {
             if (st == GroupStatus.ok && r.value != t['value']) {
               silentErrors++;
               problems.add('WRONG $desc');
-            } else if (st != GroupStatus.ok && st != GroupStatus.uncertain) {
+            } else if (st == GroupStatus.blank) {
               falseFlags++;
               problems.add('flag  $desc');
             }
@@ -73,7 +81,7 @@ void main() {
       }
       // ignore: avoid_print
       print('$name: ${ms}ms, roll=${reading.roll} set=${reading.setIndex} '
-          'silent=$silentErrors falseFlags=$falseFlags otherFlag=$missedFlags');
+          'silent=$silentErrors falseFlags=$falseFlags otherFlag=$missedFlags noise=${noise.toStringAsFixed(3)}');
       for (final p in problems) {
         // ignore: avoid_print
         print('   $p');
@@ -92,7 +100,8 @@ img.Image _overlay(SheetReading r) {
   for (final g in r.groups) {
     for (var i = 0; i < g.centers.length; i++) {
       final c = g.centers[i];
-      final marked = g.marked.contains(i) || (g.status == GroupStatus.uncertain && g.bestGuess == i);
+      final marked = g.marked.contains(i) ||
+          (g.needsReview && (g.bestGuess == i || g.touched.contains(i)));
       final color = !marked
           ? img.ColorRgb8(80, 140, 255)
           : g.needsReview

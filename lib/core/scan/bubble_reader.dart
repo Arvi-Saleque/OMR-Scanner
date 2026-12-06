@@ -10,6 +10,12 @@ class ReadOptions {
   /// Coverage above which a bubble is "touched" and needs a human look.
   final double partial;
 
+  /// Coverage above which a bubble counts as "touched by the pen". Board
+  /// rule: if a second bubble in the same row is touched next to an answer,
+  /// the question is cancelled. Kept above the noise of clean bubbles
+  /// (printed letter, paper grain, light shadows), which measure ~0.
+  final double stray;
+
   /// Pixel darkness (0..1, relative to paper) that counts as ink.
   final double inkDarkness;
 
@@ -19,6 +25,7 @@ class ReadOptions {
   const ReadOptions({
     this.filled = 0.6,
     this.partial = 0.15,
+    this.stray = 0.04,
     this.inkDarkness = 0.4,
     this.searchMm = 1.5,
   });
@@ -35,12 +42,16 @@ class GroupReading {
   /// Where each bubble was actually found on the straightened sheet (mm).
   final List<Pt> centers;
   final List<int> marked;
+
+  /// Bubbles with any real pen mark (>= [ReadOptions.stray]), filled or not.
+  final List<int> touched;
   final GroupStatus status;
 
   /// Index of the most likely bubble even when the status is not ok.
   final int? bestGuess;
 
-  GroupReading(this.group, this.fill, this.centers, this.marked, this.status, this.bestGuess);
+  GroupReading(this.group, this.fill, this.centers, this.marked, this.touched, this.status,
+      this.bestGuess);
 
   /// The value (digit / option index) when the reading is unambiguous.
   int? get value => status == GroupStatus.ok ? group.bubbles[marked.single].value : null;
@@ -131,6 +142,15 @@ SheetReading readSheet(GrayImage warped, SheetLayout layout, double pxPerMm,
       if (x * x + y * y <= innerR * innerR) inner.add(Pt(x, y));
     }
   }
+  // Whole inside of the bubble up to just short of the printed outline, for
+  // spotting small stray marks anywhere in it.
+  final whole = <Pt>[];
+  final wholeR = r * 0.8;
+  for (var y = -wholeR; y <= wholeR; y += step) {
+    for (var x = -wholeR; x <= wholeR; x += step) {
+      if (x * x + y * y <= wholeR * wholeR) whole.add(Pt(x, y));
+    }
+  }
 
   final readings = <GroupReading>[];
   for (final g in layout.groups) {
@@ -162,15 +182,20 @@ SheetReading readSheet(GrayImage warped, SheetLayout layout, double pxPerMm,
     final centers = [for (final c in base) Pt(c.x + bx, c.y + by)];
 
     // 3. Ink coverage inside each bubble.
-    final fill = <double>[];
+    final fill = <double>[], touch = <double>[];
     for (final c in centers) {
       var ink = 0;
       for (final p in inner) {
         if (d(c.x + p.x, c.y + p.y) >= options.inkDarkness) ink++;
       }
       fill.add(ink / inner.length);
+      var any = 0;
+      for (final p in whole) {
+        if (d(c.x + p.x, c.y + p.y) >= options.inkDarkness) any++;
+      }
+      touch.add(any / whole.length);
     }
-    readings.add(_classify(g, fill, centers, options));
+    readings.add(_classify(g, fill, touch, centers, options));
   }
   return SheetReading(layout, readings, warped, pxPerMm);
 }
@@ -212,24 +237,26 @@ double? _findTimingMark(RectMm m, double Function(double, double) d, double pxPe
   return ys[bestI] + (win - 1) * step / 2 - m.cy;
 }
 
-GroupReading _classify(BubbleGroup g, List<double> fill, List<Pt> centers, ReadOptions o) {
+GroupReading _classify(
+    BubbleGroup g, List<double> fill, List<double> touch, List<Pt> centers, ReadOptions o) {
   final order = List.generate(fill.length, (i) => i)..sort((a, b) => fill[b].compareTo(fill[a]));
   final top = fill[order[0]];
-  final second = fill.length > 1 ? fill[order[1]] : 0.0;
   final marked = [for (var i = 0; i < fill.length; i++) if (fill[i] >= o.filled) i];
+  final touched = [
+    for (var i = 0; i < fill.length; i++)
+      if (fill[i] >= o.stray || touch[i] >= o.stray) i,
+  ];
 
   final GroupStatus status;
-  if (marked.length > 1) {
+  if (marked.length > 1 || (touched.length > 1 && top >= o.partial)) {
+    // Board rule: an answer plus any other pen mark in the row = cancelled.
     status = GroupStatus.multiple;
   } else if (marked.isEmpty) {
     status = top >= o.partial ? GroupStatus.uncertain : GroupStatus.blank;
-  } else if (second >= math.max(o.partial, top * 0.55)) {
-    // One clear mark plus a second strong-ish one: maybe an erasure.
-    status = GroupStatus.uncertain;
   } else {
     status = GroupStatus.ok;
   }
-  return GroupReading(g, fill, centers, marked, status,
+  return GroupReading(g, fill, centers, marked, touched, status,
       top >= o.partial ? order[0] : null);
 }
 
