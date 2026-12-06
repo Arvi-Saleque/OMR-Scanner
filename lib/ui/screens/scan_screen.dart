@@ -31,7 +31,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   int _stableFrames = 0;
   int _scanned = 0;
 
-  static const _framesNeeded = 3;
+  static const _framesNeeded = 2;
 
   @override
   void initState() {
@@ -105,7 +105,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       final steady = pts != null &&
           prev != null &&
           List.generate(4, (i) => _dist(pts[i], prev[i])).reduce(math.max) <
-              copy.width * 0.03;
+              copy.width * 0.05;
       setState(() {
         _markers = pts;
         _frameSize = Size(copy.width.toDouble(), copy.height.toDouble());

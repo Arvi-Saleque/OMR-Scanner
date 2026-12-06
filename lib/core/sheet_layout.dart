@@ -71,8 +71,8 @@ class SheetLayout {
   static const double pageW = 210;
   static const double pageH = 297;
 
-  static const double markerSize = 8;
-  static const double markerInset = 8;
+  static const double markerSize = 12;
+  static const double markerInset = 6;
 
   static const double bubbleRadius = 2.1;
   static const double idColPitch = 6.0;
