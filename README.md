@@ -29,7 +29,15 @@ OMR_PHOTOS=/tmp/photos OMR_DEBUG_OUT=/tmp/dbg flutter test test/scanner_test.dar
 ```
 (Python: opencv-python-headless, numpy, pymupdf)
 
+## Phase 2 এ যা আছে
+- পরীক্ষা তৈরি (প্রশ্ন সংখ্যা, সেট, রোলের ঘর), শিট প্রিন্ট, সেট অনুযায়ী সঠিক উত্তর দেওয়া
+- ক্যামেরা স্ক্রিন: live frame এ চার কোণা খোঁজে, ৩ frame স্থির থাকলে নিজেই ছবি তোলে (বা হাতে বোতাম)
+- রিভিউ স্ক্রিন: সোজা করা শিট, সবুজ = গণনা, কমলা = দেখে দিতে হবে; রোল/সেট ঠিক করা, সন্দেহজনক প্রশ্নে ক/খ/গ/ঘ/বাতিল বেছে দেওয়া, সাথে সাথে নম্বর
+- ডেটা এখন শুধু memory তে (app বন্ধ করলে মুছে যাবে), Phase 3 এ SQLite এ যাবে
+
+## APK
+প্রতি push এ GitHub Actions APK বানায়: repo → Actions → Build APK → সর্বশেষ run → `omr-scanner-apk`। বেশিরভাগ ফোনে `app-arm64-v8a-release.apk`।
+
 ## পরের ধাপ
-- Phase 2: ক্যামেরা স্ক্রিন (চার কোণা দেখা গেলে অটো ছবি) + রিভিউ স্ক্রিন
 - Phase 3: Exam তৈরি, answer key, রেজাল্ট লিস্ট, CSV/PDF export (drift/SQLite)
 - Phase 4: Supabase sync

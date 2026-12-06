@@ -66,5 +66,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>উত্তরপত্র স্ক্যান করার জন্য ক্যামেরা লাগবে</string>
 </dict>
 </plist>
