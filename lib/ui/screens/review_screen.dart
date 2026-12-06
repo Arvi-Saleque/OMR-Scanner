@@ -54,6 +54,48 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   bool get _rollUnclear => widget.reading.roll.contains('?');
+
+  /// Unclear single marks whose likely answer can be accepted in one tap.
+  /// Multiple marks are left for the teacher.
+  List<GroupReading> get _acceptable => _flagged
+      .where((g) =>
+          g.status == GroupStatus.uncertain &&
+          g.bestGuess != null &&
+          !_overrides.containsKey(g.group.index))
+      .toList();
+
+  String _guessDigits(FieldKind k) => widget.reading
+      .of(k)
+      .map((g) => g.value ?? (g.bestGuess == null ? null : g.group.bubbles[g.bestGuess!].value))
+      .map((v) => v?.toString() ?? '')
+      .join();
+
+  void _acceptAll() {
+    setState(() {
+      for (final g in _acceptable) {
+        _overrides[g.group.index] = g.group.bubbles[g.bestGuess!].value;
+      }
+      if (_set == null) {
+        final s = widget.reading.of(FieldKind.setCode);
+        if (s.isNotEmpty && s.first.bestGuess != null) {
+          _set = s.first.group.bubbles[s.first.bestGuess!].value;
+        }
+      }
+      if (_roll.text.length < widget.exam.config.rollDigits) {
+        _roll.text = _guessDigits(FieldKind.roll);
+      }
+      if (_subjectCode.text.length < widget.exam.config.subjectCodeDigits) {
+        _subjectCode.text = _guessDigits(FieldKind.subjectCode);
+      }
+    });
+  }
+
+  bool get _anythingToAccept {
+    final s = widget.reading.of(FieldKind.setCode);
+    return _acceptable.isNotEmpty ||
+        (_set == null && s.isNotEmpty && s.first.bestGuess != null) ||
+        (_rollUnclear && _roll.text.length < widget.exam.config.rollDigits);
+  }
   bool get _needsSet => widget.exam.config.setCount > 0;
 
   GradeResult? _grade() {
@@ -192,6 +234,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     ),
                   ),
                 ),
+                if (_anythingToAccept) ...[
+                  const SizedBox(height: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: _acceptAll,
+                    icon: const Icon(Icons.done_all),
+                    label: const Text('সব সম্ভাব্য উত্তর মেনে নিন'),
+                  ),
+                ],
                 if (_flagged.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(

@@ -52,9 +52,17 @@ void main() {
       await expectLater(find.byType(ReviewScreen), matchesGoldenFile(shot));
     }
 
-    // Resolve the first flagged question and save.
-    await tester.tap(find.text('বাতিল').at(0));
+    // Accept all likely answers in one tap: only multiple marks stay open.
+    final pendingBefore = reading.needsReview.where((g) => g.group.kind == FieldKind.question).length;
+    expect(pendingBefore, greaterThan(0));
+    await tester.tap(find.text('সব সম্ভাব্য উত্তর মেনে নিন'));
     await tester.pump();
+    final multiples = reading.needsReview
+        .where((g) => g.group.kind == FieldKind.question && g.status == GroupStatus.multiple)
+        .length;
+    if (multiples < pendingBefore) {
+      expect(find.textContaining('প্রশ্ন দেখে দিন'), findsOneWidget);
+    }
     await tester.tap(find.text('সেভ করে পরের খাতা'));
     await tester.pumpAndSettle();
     expect(exam.results, hasLength(1));
