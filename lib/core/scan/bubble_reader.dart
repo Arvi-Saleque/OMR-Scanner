@@ -16,6 +16,13 @@ class ReadOptions {
   /// (printed letter, paper grain, light shadows), which measure ~0.
   final double stray;
 
+  /// Thin pen lines photograph lighter than solid fills, so stray-mark
+  /// detection also counts fainter ink ([faintDarkness]) inside the bubble:
+  /// a bubble is touched when >= [faintStray] of its centre is that dark.
+  /// Empty bubbles with their light printed letter measure 0 here.
+  final double faintDarkness;
+  final double faintStray;
+
   /// Pixel darkness (0..1, relative to paper) that counts as ink.
   final double inkDarkness;
 
@@ -26,6 +33,8 @@ class ReadOptions {
     this.filled = 0.6,
     this.partial = 0.15,
     this.stray = 0.04,
+    this.faintDarkness = 0.3,
+    this.faintStray = 0.03,
     this.inkDarkness = 0.4,
     this.searchMm = 1.5,
   });
@@ -182,20 +191,23 @@ SheetReading readSheet(GrayImage warped, SheetLayout layout, double pxPerMm,
     final centers = [for (final c in base) Pt(c.x + bx, c.y + by)];
 
     // 3. Ink coverage inside each bubble.
-    final fill = <double>[], touch = <double>[];
+    final fill = <double>[], touch = <double>[], faint = <double>[];
     for (final c in centers) {
-      var ink = 0;
+      var ink = 0, light = 0;
       for (final p in inner) {
-        if (d(c.x + p.x, c.y + p.y) >= options.inkDarkness) ink++;
+        final v = d(c.x + p.x, c.y + p.y);
+        if (v >= options.inkDarkness) ink++;
+        if (v >= options.faintDarkness) light++;
       }
       fill.add(ink / inner.length);
+      faint.add(light / inner.length);
       var any = 0;
       for (final p in whole) {
         if (d(c.x + p.x, c.y + p.y) >= options.inkDarkness) any++;
       }
       touch.add(any / whole.length);
     }
-    readings.add(_classify(g, fill, touch, centers, options));
+    readings.add(_classify(g, fill, touch, faint, centers, options));
   }
   return SheetReading(layout, readings, warped, pxPerMm);
 }
@@ -238,13 +250,14 @@ double? _findTimingMark(RectMm m, double Function(double, double) d, double pxPe
 }
 
 GroupReading _classify(
-    BubbleGroup g, List<double> fill, List<double> touch, List<Pt> centers, ReadOptions o) {
+    BubbleGroup g, List<double> fill, List<double> touch, List<double> faint, List<Pt> centers,
+    ReadOptions o) {
   final order = List.generate(fill.length, (i) => i)..sort((a, b) => fill[b].compareTo(fill[a]));
   final top = fill[order[0]];
   final marked = [for (var i = 0; i < fill.length; i++) if (fill[i] >= o.filled) i];
   final touched = [
     for (var i = 0; i < fill.length; i++)
-      if (fill[i] >= o.stray || touch[i] >= o.stray) i,
+      if (fill[i] >= o.stray || touch[i] >= o.stray || faint[i] >= o.faintStray) i,
   ];
 
   final GroupStatus status;

@@ -43,6 +43,11 @@ def fill_bubble(img, x, y, rng, kind="full", color=(30, 30, 30)):
         p1 = (int(cx + ox - ln * math.cos(ang)), int(cy + oy - ln * math.sin(ang)))
         p2 = (int(cx + ox + ln * math.cos(ang)), int(cy + oy + ln * math.sin(ang)))
         cv2.line(img, p1, p2, color, max(2, int(0.45 * PX)), cv2.LINE_AA)
+    elif kind == "scribble":  # thin pen scribble over the printed letter
+        pts = [(cx + rng.uniform(-0.9, 0.9) * PX, cy + rng.uniform(-0.9, 0.9) * PX) for _ in range(5)]
+        cv2.polylines(img, [np.array(pts, np.int32)], False, color, max(2, int(0.3 * PX)), cv2.LINE_AA)
+    elif kind == "outline":  # student traces over the printed circle, no fill
+        cv2.circle(img, (int(cx), int(cy)), int(R * PX), color, max(2, int(0.4 * PX)), cv2.LINE_AA)
     elif kind == "smudge":  # light dirt / finger smudge, not ink
         cv2.circle(img, (int(cx), int(cy)), int(R * 0.8 * PX), (205, 205, 205), -1, cv2.LINE_AA)
     elif kind == "erased":  # rubbed-out pencil: faint gray
@@ -84,6 +89,16 @@ def make_case(name, seed, rot=0, tilt=0.12, shadow=0.0, curl=0.0, pen=(30, 30, 3
                 a, b = rng.choice(len(bubbles), 2, replace=False)
                 fill_bubble(img, *bubbles[a][:2], rng, color=pen)
                 fill_bubble(img, *bubbles[b][:2], rng, "smudge")
+                exp.update(status="ok", value=int(bubbles[a][2]))
+            elif r < 0.31:
+                a, b = rng.choice(len(bubbles), 2, replace=False)
+                fill_bubble(img, *bubbles[a][:2], rng, color=pen)
+                fill_bubble(img, *bubbles[b][:2], rng, "scribble", color=pen)
+                exp.update(status="multiple", value=None)
+            elif r < 0.35:
+                a, b = rng.choice(len(bubbles), 2, replace=False)
+                fill_bubble(img, *bubbles[a][:2], rng, color=pen)
+                fill_bubble(img, *bubbles[b][:2], rng, "outline", color=pen)
                 exp.update(status="ok", value=int(bubbles[a][2]))
             else:
                 a = rng.integers(len(bubbles))
