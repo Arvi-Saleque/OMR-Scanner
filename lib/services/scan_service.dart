@@ -3,12 +3,16 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:image/image.dart' as img;
 
+import '../core/paper/digit_reader.dart';
+import '../core/paper/paper_scanner.dart';
 import '../core/scan/marker_detector.dart';
 import '../core/scan/omr_scanner.dart';
 import '../core/sheet_config.dart';
 import '../core/sheet_layout.dart';
+import '../models/online_exam.dart';
 
 /// Decodes a captured photo and reads it, off the UI thread.
 Future<SheetReading> scanPhoto(Uint8List jpeg, SheetConfig config) => Isolate.run(() {
@@ -20,6 +24,33 @@ Future<SheetReading> scanPhoto(Uint8List jpeg, SheetConfig config) => Isolate.ru
       if (longest > 4200) gray = gray.downscale((longest / 3200).ceil());
       return scanSheet(gray, SheetLayout(config));
     });
+
+GrayImage _decodePhoto(Uint8List jpeg) {
+  final decoded = img.decodeImage(jpeg);
+  if (decoded == null) throw const ScanException('ছবিটি পড়া যায়নি, আবার তুলুন।');
+  var gray = GrayImage.fromImage(decoded);
+  final longest = gray.width > gray.height ? gray.width : gray.height;
+  if (longest > 4200) gray = gray.downscale((longest / 3200).ceil());
+  return gray;
+}
+
+DigitModel? _digits;
+
+/// The handwritten-digit model for roll boxes (loaded once).
+Future<DigitModel> digitModel() async => _digits ??=
+    DigitModel.fromBytes((await rootBundle.load('assets/models/digits_cnn.bin')).buffer.asUint8List());
+
+/// Reads a photographed question paper of [exam], off the UI thread.
+Future<PaperReading> scanPaperPhoto(Uint8List jpeg, OnlineExam exam, DigitModel digits) {
+  final layouts = {for (final s in exam.sets) s.index: s.layout};
+  final code = exam.code;
+  return Isolate.run(() => scanPaper(
+        _decodePhoto(jpeg),
+        (c) => c.examCode == code ? layouts[c.setIndex] : null,
+        layouts.values.first,
+        digits: digits,
+      ));
+}
 
 /// Grayscale view of a live camera frame (Android YUV or iOS BGRA).
 GrayImage? frameToGray(CameraImage frame) {

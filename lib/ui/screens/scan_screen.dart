@@ -14,8 +14,14 @@ import 'review_screen.dart';
 /// Live camera view. Watches for the four corner markers and takes the photo
 /// by itself once they have been steady for a moment.
 class ScanScreen extends StatefulWidget {
-  final Exam exam;
-  const ScanScreen({super.key, required this.exam});
+  /// OMR sheet mode: read the photo with this exam's sheet layout.
+  final Exam? exam;
+
+  /// Any other mode (question papers): handles the photo and returns true
+  /// when a result was saved. Throws [ScanException] to show a message.
+  final Future<bool?> Function(BuildContext context, Uint8List jpeg)? onPhoto;
+
+  const ScanScreen({super.key, this.exam, this.onPhoto}) : assert(exam != null || onPhoto != null);
   @override
   State<ScanScreen> createState() => _ScanScreenState();
 }
@@ -127,12 +133,19 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       if (cam.value.isStreamingImages) await cam.stopImageStream();
       final shot = await cam.takePicture();
       final bytes = await shot.readAsBytes();
-      final reading = await scanPhoto(bytes, widget.exam.config);
-      if (!mounted) return;
-      final saved = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(builder: (_) => ReviewScreen(exam: widget.exam, reading: reading)),
-      );
+      final bool? saved;
+      if (widget.onPhoto != null) {
+        if (!mounted) return;
+        saved = await widget.onPhoto!(context, bytes);
+      } else {
+        final exam = widget.exam!;
+        final reading = await scanPhoto(bytes, exam.config);
+        if (!mounted) return;
+        saved = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(builder: (_) => ReviewScreen(exam: exam, reading: reading)),
+        );
+      }
       if (saved == true) _scanned++;
     } on ScanException catch (e) {
       _toast(e.message);

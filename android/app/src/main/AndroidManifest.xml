@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Teacher sign-in, exam download and result upload (question-paper mode). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="omr_scanner"
         android:name="${applicationName}"

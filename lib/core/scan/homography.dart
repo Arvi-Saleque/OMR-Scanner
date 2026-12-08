@@ -56,9 +56,10 @@ class Homography {
 /// Produces a straightened, page-aligned image of the sheet at [pxPerMm],
 /// given where the four marker centres are in the photo.
 GrayImage warpSheet(GrayImage photo, List<Pt> markerCentersInPhoto,
-    List<Pt> markerCentersMm, double pxPerMm) {
-  final w = (SheetLayout.pageW * pxPerMm).round();
-  final h = (SheetLayout.pageH * pxPerMm).round();
+    List<Pt> markerCentersMm, double pxPerMm,
+    {double pageW = SheetLayout.pageW, double pageH = SheetLayout.pageH}) {
+  final w = (pageW * pxPerMm).round();
+  final h = (pageH * pxPerMm).round();
   final dst = markerCentersMm.map((p) => Pt(p.x * pxPerMm, p.y * pxPerMm)).toList();
   final hm = Homography.fromPoints(dst, markerCentersInPhoto);
   final m = hm.m;
