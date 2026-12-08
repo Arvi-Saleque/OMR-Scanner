@@ -43,5 +43,21 @@ OMR_PHOTOS=/tmp/photos OMR_DEBUG_OUT=/tmp/dbg flutter test test/scanner_test.dar
 ## APK
 প্রতি push এ GitHub Actions APK বানায়: repo → Actions → Build APK → সর্বশেষ run → `omr-scanner-apk`। বেশিরভাগ ফোনে `app-arm64-v8a-release.apk`।
 
-## পরের ধাপ
-- Phase 4: Supabase sync
+## Phase 4: প্রশ্নপত্রেই উত্তর (Effy Tech ওয়েবসাইটের সাথে)
+শিক্ষক ওয়েবসাইটের প্রশ্ন সেট জেনারেটরে সেট বানিয়ে "সংরক্ষণ করো ও PDF নাও" চাপেন। ছাত্ররা প্রশ্নপত্রেই ক খ গ ঘ ভরাট করে আর উপরের তিন ঘরে রোল লেখে। অ্যাপে "প্রশ্নপত্র (অনলাইন)" ট্যাবে একই অ্যাকাউন্টে লগইন করে পরীক্ষা বেছে স্ক্যান করলে রেজাল্ট ওয়েবসাইটে চলে যায়।
+- `lib/core/paper/`: প্রশ্নপত্র পড়া, পুরোটা pure Dart
+  - `paper_layout.dart`: ওয়েবসাইটের রাখা পাতার মাপ (`qs_exam_sets.layout`, mm)
+  - `code_strip.dart`: নিচের কোড স্ট্রিপ (পরীক্ষা কোড + সেট + CRC-6), ওয়েবসাইটের `scan.ts` এর মতোই
+  - `paper_scanner.dart`: চার কোণা → স্ট্রিপ দেখে কোন দিক উপরে আর কোন সেট → পাতা সোজা → প্রতিটা ঘরে ছাপা কালির বাইরে কতটা কালি (blur এ না বদলানো গড় darkness) → board rule
+  - `digit_reader.dart`: হাতে লেখা রোলের অঙ্ক, ছোট CNN (`assets/models/digits_cnn.bin`, `tool/digits/train.py` দিয়ে MNIST এ trained)। নিশ্চিত না হলে "রোল ভালোমতো পড়া যায়নি" দেখিয়ে শিক্ষককে টাইপ করতে বলে
+- `lib/services/online_state.dart`: Supabase লগইন (শুধু `qs_teachers` এ থাকা শিক্ষক), পরীক্ষা নামিয়ে ফোনে রাখা (অফলাইনেও স্ক্যান), রেজাল্ট আপলোড; নেট না থাকলে এক মিনিট পর পর নিজে থেকে আবার চেষ্টা
+- OMR শিট মোড আগের মতোই "OMR শিট" ট্যাবে
+
+Build এ দরকার (GitHub → Settings → Secrets → Actions): `SUPABASE_URL`, `SUPABASE_ANON_KEY` (ওয়েবসাইটের `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` এর মানই)। হাতে: `flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...`
+
+নকল ফোন-ছবি দিয়ে টেস্ট:
+```
+python3 -I tool/synth/gen_paper_photos.py page.jpg sets.json SET CODE /path/to/mnist /tmp/pp [N]
+PAPER_PHOTOS=/tmp/pp flutter test test/paper_scanner_test.dart test/paper_review_screen_test.dart
+```
+(page.jpg = ওয়েবসাইটের বানানো পাতা, sets.json = ওয়েবসাইটের সেভ করা সেট)
