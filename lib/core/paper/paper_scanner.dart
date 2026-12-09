@@ -145,6 +145,97 @@ List<int> readStripBits(GrayImage photo, Homography h, StripLayout s) {
   return [for (final d in dark) d > t ? 1 : 0];
 }
 
+/// How well the layout's printed circles sit on dark rings in the photo
+/// through [h] (page mm to photo px): ring darker than just outside it.
+double _ringFit(GrayImage photo, Homography h, PaperLayout layout) {
+  var sum = 0.0, n = 0;
+  for (final q in layout.questions) {
+    for (final b in q.bubbles) {
+      if (!b.ringPrinted) continue;
+      final r = math.min(b.rect.w, b.rect.h) / 2;
+      var on = 0.0, off = 0.0;
+      for (var k = 0; k < 12; k++) {
+        final c = math.cos(k * math.pi / 6), s = math.sin(k * math.pi / 6);
+        final p = h.map(b.rect.cx + c * r * 0.94, b.rect.cy + s * r * 0.94);
+        final o = h.map(b.rect.cx + c * r * 1.45, b.rect.cy + s * r * 1.45);
+        on += photo.sample(p.x, p.y);
+        off += photo.sample(o.x, o.y);
+      }
+      sum += (off - on) / math.max(off, 1.0);
+      n++;
+    }
+  }
+  return n == 0 ? 0 : sum / n;
+}
+
+Iterable<(StripCode, List<Pt>)> _stripsFromThree(GrayImage photo, PaperLayout layout) sync* {
+  final m = layout.markers;
+  for (final (tri, side) in markerTriples(photo)) {
+    for (var missing = 0; missing < 4; missing++) {
+      // the page's other three corners, clockwise from the one after it
+      final known = [for (var k = 1; k <= 3; k++) (missing + k) % 4];
+      for (var start = 0; start < 3; start++) {
+        final dst = [for (var k = 0; k < 3; k++) tri[(start + k) % 3]];
+        final guess = _affineFourth([for (final i in known) m[i]], dst, m[missing]);
+        if (guess == null) continue;
+        // the photo's perspective puts it up to a few squares off the guess,
+        // where it still shows, only faint: try the darkest spots there
+        final spots = <(double, Pt)>[];
+        final step = side / 3;
+        final reach = 4 * side;
+        double box(double x, double y) {
+          var sum = 0.0;
+          for (var v = -0.3; v <= 0.31; v += 0.3) {
+            for (var u = -0.3; u <= 0.31; u += 0.3) {
+              sum += photo.sample(x + u * side, y + v * side);
+            }
+          }
+          return sum / 9;
+        }
+
+        for (var dy = -reach; dy <= reach; dy += step) {
+          for (var dx = -reach; dx <= reach; dx += step) {
+            final x = guess.x + dx, y = guess.y + dy;
+            final v = box(x, y);
+            // darker than the paper a square away all round
+            final around = [box(x - side, y), box(x + side, y), box(x, y - side), box(x, y + side)].reduce(math.max);
+            if (v < 0.8 * around) spots.add((v / around, Pt(x, y)));
+          }
+        }
+        spots.sort((a, b) => a.$1.compareTo(b.$1));
+        final tries = [guess];
+        for (final (_, p) in spots) {
+          if (tries.length >= 6) break;
+          if (tries.skip(1).every((q) => (q.x - p.x).abs() > side || (q.y - p.y).abs() > side)) tries.add(p);
+        }
+        for (final p in tries) {
+          final pts = List<Pt>.filled(4, p);
+          for (var k = 0; k < 3; k++) {
+            pts[known[k]] = dst[k];
+          }
+          final code = decodeStrip(readStripBits(photo, Homography.fromPoints(m, pts), layout.strip));
+          if (code != null) yield (code, pts);
+        }
+      }
+    }
+  }
+}
+
+/// Where [q] goes under the affine map that takes [src] to [dst] (3 points).
+Pt? _affineFourth(List<Pt> src, List<Pt> dst, Pt q) {
+  final x1 = src[1].x - src[0].x, y1 = src[1].y - src[0].y;
+  final x2 = src[2].x - src[0].x, y2 = src[2].y - src[0].y;
+  final det = x1 * y2 - x2 * y1;
+  if (det.abs() < 1e-9) return null;
+  // q - src0 = a * (src1 - src0) + b * (src2 - src0)
+  final qx = q.x - src[0].x, qy = q.y - src[0].y;
+  final a = (qx * y2 - x2 * qy) / det, b = (x1 * qy - qx * y1) / det;
+  return Pt(
+    dst[0].x + a * (dst[1].x - dst[0].x) + b * (dst[2].x - dst[0].x),
+    dst[0].y + a * (dst[1].y - dst[0].y) + b * (dst[2].y - dst[0].y),
+  );
+}
+
 /// Full pipeline for a question paper photo. [layoutFor] gives the layout of
 /// the set printed on this paper, or null when the strip names another exam.
 PaperReading scanPaper(
@@ -156,14 +247,45 @@ PaperReading scanPaper(
   PaperReadOptions options = const PaperReadOptions(),
 }) {
   final found = detectMarkers(photo);
-  if (found == null) {
+  var strip = found == null ? null : findStrip(photo, found, anyLayout);
+  // Another sheet under or beside the page can show its own corner squares,
+  // or one of the page's squares is covered, torn or printed too faintly.
+  // Then try every four (and every three, the fourth put where the page's
+  // shape says): the code strip runs along the bottom edge, so it reads
+  // whenever the two bottom corners are right; of those, keep the one whose
+  // printed circles sit where the layout puts them.
+  if (strip == null) {
+    var best = 0.0;
+    void consider((StripCode, List<Pt>)? s) {
+      if (s == null) return;
+      final layout = layoutFor(s.$1);
+      if (layout == null) {
+        strip ??= s;
+        return;
+      }
+      final fit = _ringFit(photo, Homography.fromPoints(layout.markers, s.$2), layout);
+      if (fit > best) {
+        best = fit;
+        strip = s;
+      }
+    }
+
+    for (final quad in markerQuads(photo).take(80)) {
+      consider(findStrip(photo, quad, anyLayout));
+    }
+    for (final s in _stripsFromThree(photo, anyLayout)) {
+      consider(s);
+    }
+    // a code misread through wrong corners lines up no circles
+    if (strip != null && layoutFor(strip!.$1) != null && best < 0.01) strip = null;
+  }
+  if (strip == null && found == null) {
     throw const ScanException('প্রশ্নপত্রের চার কোণার কালো চিহ্ন পাওয়া যায়নি। পুরো পাতা ফ্রেমে রেখে আবার ছবি তুলুন।');
   }
-  final strip = findStrip(photo, found, anyLayout);
   if (strip == null) {
     throw const ScanException('নিচের কোড পড়া যায়নি। পাতাটা সমান করে, আলোতে রেখে আবার ছবি তুলুন।');
   }
-  final (code, pts) = strip;
+  final (code, pts) = strip!;
   final layout = layoutFor(code);
   if (layout == null) {
     throw ScanException('এই খাতাটা অন্য পরীক্ষার (কোড ${code.examCode})।');
@@ -629,56 +751,45 @@ List<QuestionReading> _readByMask(
 
   // A circle that never came out on the paper: there is nothing to settle
   // on, and pupils fill a blank spot next to the option's text, a mm or two
-  // from where the circle would have been. Take the solid round pen blob
-  // there, when it is nearer to this circle than to the question's others.
+  // from where the circle would have been (the fill may touch that text).
+  // Take the spot nearby that a round fill covers best, when it is nearer to
+  // this circle than to the question's others.
   (double, double) blob(int i, int j) {
     final b = qs[i].bubbles[j];
     final dx0 = ox[i], dy0 = oy[i];
-    final d = math.min(b.rect.w, b.rect.h);
+    final r = 0.75 * math.min(b.rect.w, b.rect.h) / 2;
     const wx = 3.0, wy = 2.5;
-    final nx = (2 * wx / st).floor() + 1, ny = (2 * wy / st).floor() + 1;
-    final x0 = b.rect.cx + dx0 - wx, y0 = b.rect.cy + dy0 - wy;
-    final dark = Uint8List(nx * ny);
+    final nx = ((2 * wx + 2 * r) / st).floor() + 1, ny = ((2 * wy + 2 * r) / st).floor() + 1;
+    final x0 = b.rect.cx + dx0 - wx - r, y0 = b.rect.cy + dy0 - wy - r;
+    // dark samples, and their running sums for quick box counts
+    final sum = Int32List((nx + 1) * (ny + 1));
     for (var y = 0; y < ny; y++) {
+      var row = 0;
       for (var x = 0; x < nx; x++) {
-        if (at(x0 + x * st, y0 + y * st) > 0.5 * black) dark[y * nx + x] = 1;
+        if (at(x0 + x * st, y0 + y * st) > 0.5 * black) row++;
+        sum[(y + 1) * (nx + 1) + x + 1] = sum[y * (nx + 1) + x + 1] + row;
       }
     }
-    var best = double.infinity, bx = dx0, by = dy0;
-    final seen = Uint8List(nx * ny), stack = <int>[];
-    for (var s0 = 0; s0 < nx * ny; s0++) {
-      if (dark[s0] == 0 || seen[s0] == 1) continue;
-      var cnt = 0, sx = 0.0, sy = 0.0, minX = nx, maxX = 0, minY = ny, maxY = 0;
-      stack.add(s0);
-      seen[s0] = 1;
-      while (stack.isNotEmpty) {
-        final p = stack.removeLast();
-        final x = p % nx, y = p ~/ nx;
-        cnt++;
-        sx += x;
-        sy += y;
-        minX = math.min(minX, x);
-        maxX = math.max(maxX, x);
-        minY = math.min(minY, y);
-        maxY = math.max(maxY, y);
-        for (final q in [if (x > 0) p - 1, if (x < nx - 1) p + 1, if (y > 0) p - nx, if (y < ny - 1) p + nx]) {
-          if (dark[q] == 1 && seen[q] == 0) {
-            seen[q] = 1;
-            stack.add(q);
-          }
-        }
+    // the square inside the fill's disc: a fill covers it nearly all
+    final k = (r * 0.7 / st).round();
+    var best = 0.7, bx = dx0, by = dy0;
+    final rr = (r / st).ceil();
+    for (var y = rr; y < ny - rr; y++) {
+      for (var x = rr; x < nx - rr; x++) {
+        final a = (y - k) * (nx + 1) + x - k, c = (y + k + 1) * (nx + 1) + x + k + 1;
+        final n = (2 * k + 1) * (2 * k + 1);
+        final dark = sum[c] - sum[(y - k) * (nx + 1) + x + k + 1] - sum[(y + k + 1) * (nx + 1) + x - k] + sum[a];
+        final cover = dark / n;
+        if (cover <= best) continue;
+        final cx = x0 + x * st, cy = y0 + y * st;
+        double dist(PaperBubble o) => math.sqrt(math.pow(cx - o.rect.cx - dx0, 2) + math.pow(cy - o.rect.cy - dy0, 2));
+        final own = dist(b);
+        if (own > 2.5 || qs[i].bubbles.any((o) => !identical(o, b) && dist(o) <= own)) continue;
+        // a fill is round: paper (or only thin print) a fill's width away on two sides
+        best = cover;
+        bx = cx - b.rect.cx;
+        by = cy - b.rect.cy;
       }
-      // a fill: about the circle's size, and solid (a letter or a stroke is not)
-      final w = (maxX - minX + 1) * st, h = (maxY - minY + 1) * st, area = cnt * st * st;
-      if (w < 0.6 * d || h < 0.6 * d || w > 1.5 * d || h > 1.5 * d || area < 0.55 * w * h) continue;
-      final cx = x0 + sx / cnt * st, cy = y0 + sy / cnt * st;
-      double dist(PaperBubble o) => math.sqrt(math.pow(cx - o.rect.cx - dx0, 2) + math.pow(cy - o.rect.cy - dy0, 2));
-      final own = dist(b);
-      if (own > 2.5 || own >= best) continue;
-      if (qs[i].bubbles.any((o) => !identical(o, b) && dist(o) <= own)) continue;
-      best = own;
-      bx = cx - b.rect.cx;
-      by = cy - b.rect.cy;
     }
     return (bx, by);
   }

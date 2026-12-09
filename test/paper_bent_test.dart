@@ -90,8 +90,9 @@ const pageW = 210.0, pageH = 297.0;
       }
       bar(cx + 3, cy - 1.4, cx + 18, cy + 1.4); // option text
       final odd = wrongWay[i];
-      // with no circle printed, pupils fill a spot a little nearer the text
-      if (answers[i] == j && odd == null && lost) disc(pen, cx + 1.2, cy + 0.9, r * 0.95, penDark);
+      // with no circle printed, pupils fill a spot a little nearer the text,
+      // some touching it
+      if (answers[i] == j && odd == null && lost) disc(pen, cx + (i.isEven ? 1.2 : 1.8), cy + 0.9, r * 0.95, penDark);
       if (answers[i] == j && odd == null && !lost) disc(pen, cx, cy, r * 0.85, faintInside.contains(i) ? 0.5 : penDark);
       if (answers[i] == j && odd == 'slash') slash(cx, cy, r);
       if (answers[i] == j && odd == 'cross') {
