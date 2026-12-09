@@ -54,6 +54,22 @@ def mark(img, b, rng, kind, color):
         p1 = (int(cx - ln * math.cos(ang)), int(cy - ln * math.sin(ang)))
         p2 = (int(cx + ln * math.cos(ang)), int(cy + ln * math.sin(ang)))
         cv2.line(img, p1, p2, color, max(2, int(R * 0.3)), cv2.LINE_AA)
+    elif kind in ("slash", "tick", "cross"):  # a pen line through the circle: not a fill
+        lw = max(2, int(R * 0.22))
+        def line(a, b):
+            cv2.line(img, (int(cx + a[0] * R), int(cy + a[1] * R)), (int(cx + b[0] * R), int(cy + b[1] * R)), color, lw, cv2.LINE_AA)
+        j = rng.uniform(-0.15, 0.15, 4)
+        if kind == "slash":
+            line((-0.9 + j[0], 0.8 + j[1]), (0.9 + j[2], -0.8 + j[3]))
+        elif kind == "tick":
+            line((-0.7 + j[0], 0.0 + j[1]), (-0.15, 0.7))
+            line((-0.15, 0.7), (0.9 + j[2], -0.9 + j[3]))
+        else:
+            line((-0.85, -0.85), (0.85, 0.85))
+            line((-0.85, 0.85), (0.85, -0.85))
+    elif kind == "half":  # half the circle filled
+        a0 = rng.uniform(0, 360)
+        cv2.ellipse(img, (int(cx), int(cy)), (int(R * 0.9), int(R * 0.9)), a0, 0, 180, color, -1, cv2.LINE_AA)
     elif kind == "smudge":
         cv2.circle(img, (int(cx), int(cy)), int(R * 0.8), (215, 215, 215), -1, cv2.LINE_AA)
 
@@ -69,7 +85,7 @@ def write_digit(img, box, d_img, rng, color):
     img[oy:oy + size, ox:ox + size] = (region * (1 - a) + np.array(color, np.float32) * a).astype(np.uint8)
 
 
-def make_case(name, seed, rot=0, tilt=0.12, shadow=0.0, curl=0.0, sag=0.0, side=0.0, pen=(30, 30, 30), scale=1.0, roll_len=3):
+def make_case(name, seed, rot=0, tilt=0.12, shadow=0.0, curl=0.0, sag=0.0, side=0.0, wrongway=False, pen=(30, 30, 30), scale=1.0, roll_len=3):
     rng = np.random.default_rng(seed)
     img = base.copy()
     truth = {"examCode": exam_code, "setIndex": set_index, "questions": []}
@@ -77,6 +93,22 @@ def make_case(name, seed, rot=0, tilt=0.12, shadow=0.0, curl=0.0, sag=0.0, side=
         b = q["b"]
         r = rng.random()
         a, o = rng.choice(4, 2, replace=False)
+        if wrongway:
+            # the person's test sheet: ticks, slashes, crosses, half fills, alone or beside a fill
+            kind = ["slash", "tick", "cross", "half"][int(rng.integers(4))]
+            if r < 0.06:
+                truth["questions"].append({"status": "blank"})
+            elif r < 0.30:
+                mark(img, b[a], rng, kind, pen)
+                truth["questions"].append({"status": "wrongway_" + kind})
+            elif r < 0.50:
+                mark(img, b[a], rng, "full", pen)
+                mark(img, b[o], rng, kind if kind != "half" else "slash", pen)
+                truth["questions"].append({"status": "fill_plus_" + (kind if kind != "half" else "slash")})
+            else:
+                mark(img, b[a], rng, "full", pen)
+                truth["questions"].append({"status": "ok", "value": int(a)})
+            continue
         if r < 0.06:
             truth["questions"].append({"status": "blank"})
         elif r < 0.10:
@@ -167,6 +199,12 @@ cases += [
     dict(name="sag6_side2", seed=13, sag=6, side=2),
     dict(name="sag_down5", seed=14, sag=-5, rot=180),
     dict(name="sag4_curl", seed=15, sag=4, curl=1.5, side=-1.5),
+    dict(name="wrongway1", seed=21, wrongway=True),
+    dict(name="wrongway2", seed=22, wrongway=True, sag=4, tilt=0.2),
+    dict(name="wrongway3", seed=23, wrongway=True, pen=(150, 60, 20), shadow=0.4),
+    dict(name="wrongway4", seed=24, wrongway=True, scale=0.65, rot=180),
+    dict(name="wrongway5", seed=25, wrongway=True, pen=(90, 90, 90), sag=-3),
+    dict(name="blank_roll", seed=26, wrongway=True, roll_len=0, tilt=0.2),
 ]
 for c in (cases if len(sys.argv) <= 7 else []):
     make_case(**c)

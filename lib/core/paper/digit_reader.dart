@@ -240,6 +240,10 @@ Float32List? digitInput(GrayImage box) {
     final touchesEdge = c.minX <= 1 || c.minY <= 1 || c.maxX >= w - 2 || c.maxY >= h - 2;
     // a thin straight sliver along the edge is the printed border, not a pen stroke
     if (touchesEdge && (bw <= 3 || bh <= 3) && c.area < biggest) continue;
+    // so is anything that stays in the band along one side (a border line
+    // seen at a slant, or its shadow): a written digit reaches the middle
+    final band = edge * 1.3;
+    if (c.maxX < band || c.minX > w - 1 - band || c.maxY < band || c.minY > h - 1 - band) continue;
     keep.add(i + 1);
   }
   var total = 0.0;

@@ -152,7 +152,7 @@ PaperReading scanPaper(
   PaperLayout? Function(StripCode code) layoutFor,
   PaperLayout anyLayout, {
   DigitModel? digits,
-  double pxPerMm = 6,
+  double pxPerMm = 8,
   PaperReadOptions options = const PaperReadOptions(),
 }) {
   final found = detectMarkers(photo);
@@ -170,7 +170,11 @@ PaperReading scanPaper(
   }
 
   final warped = warpSheet(photo, pts, layout.markers, pxPerMm, pageW: layout.pageW, pageH: layout.pageH);
-  final questions = readPaperBubbles(warped, layout, pxPerMm, options: options);
+  // the photo's own sharpness: pixels per mm along the page's edges
+  double len(Pt a, Pt b) => math.sqrt(math.pow(a.x - b.x, 2) + math.pow(a.y - b.y, 2));
+  final m = layout.markers;
+  final sourcePxPerMm = (len(pts[0], pts[1]) + len(pts[3], pts[2])) / (len(m[0], m[1]) + len(m[3], m[2]));
+  final questions = readPaperBubbles(warped, layout, pxPerMm, options: options, sourcePxPerMm: sourcePxPerMm);
 
   // Roll boxes straight from the photo at a finer scale (they are small).
   const rollPxPerMm = 12.0;
@@ -210,8 +214,11 @@ GrayImage _sample(GrayImage photo, Homography h, RectMm r, double insetMm, doubl
 ///    taken for the row above or below.
 /// 2. Measures the inside of each circle only (as the OMR sheet does) and
 ///    compares it with what the printed letter alone gives on this photo.
+///
+/// [sourcePxPerMm] is how many photo pixels one mm of paper had: a small or
+/// far page is blurrier, so print spreads further on it.
 List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, double pxPerMm,
-    {PaperReadOptions options = const PaperReadOptions()}) {
+    {PaperReadOptions options = const PaperReadOptions(), double? sourcePxPerMm}) {
   final bg = PaperBackground.of(warped, (6 * pxPerMm).round());
   final dark = darknessMap(warped, bg);
   final w = warped.width, h = warped.height;
@@ -341,7 +348,13 @@ List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, dou
     oy[i] = by;
   }
 
-  // 2. Inside of each circle (72% of its radius, like the OMR sheet).
+  // 2a. Newer papers say where each bubble's letter is printed: read only
+  //     pen ink on the rest of the circle (exact, like the OMR sheet).
+  if (qs.every((q) => q.bubbles.every((b) => b.mask != null))) {
+    return _readByMask(at, qs, ox, oy, pxPerMm, sourcePxPerMm ?? 12, options);
+  }
+
+  // 2b. Older papers: inside of each circle (72% of its radius, like the OMR sheet).
   double inside(PaperBubble b, double dx, double dy) {
     final cx = b.rect.cx + dx, cy = b.rect.cy + dy, r = 0.72 * math.min(b.rect.w, b.rect.h) / 2;
     final st = 1 / pxPerMm;
@@ -390,19 +403,279 @@ List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, dou
     }
   }
 
+  final scores = [
+    for (var i = 0; i < n; i++)
+      [
+        for (var j = 0; j < qs[i].bubbles.length; j++)
+          () {
+            final (a, b) = fits['${qs[i].own}${math.min(j, 3)}'] ?? all;
+            final print = (a + b * qs[i].bubbles[j].ink).clamp(0.0, 0.9).toDouble();
+            return ((means[i][j] - print) / math.max(0.2, 1 - print)).clamp(0.0, 1.0).toDouble();
+          }(),
+      ],
+  ];
+
+  // How dark this page's pen fills came out: a light pen or a dim, blurred
+  // photo gives full fills of only ~0.4. A fill counts from half of that
+  // (never below the stray level, never above the set threshold).
+  final tops = [for (final s in scores) s.reduce(math.max)]..sort();
+  final pen = tops[tops.length ~/ 2];
+  final page = PaperReadOptions(
+    filled: (0.5 * pen).clamp(math.min(options.stray, options.filled), options.filled).toDouble(),
+    partial: options.partial,
+    stray: options.stray,
+  );
+
   final out = <QuestionReading>[];
   for (var i = 0; i < n; i++) {
-    final score = [
-      for (var j = 0; j < qs[i].bubbles.length; j++)
-        () {
-          final (a, b) = fits['${qs[i].own}${math.min(j, 3)}'] ?? all;
-          final print = (a + b * qs[i].bubbles[j].ink).clamp(0.0, 0.9).toDouble();
-          return ((means[i][j] - print) / math.max(0.2, 1 - print)).clamp(0.0, 1.0).toDouble();
-        }(),
-    ];
-    out.add(classifyPaperQuestion(i, score, options).at(ox[i], oy[i]));
+    out.add(classifyPaperQuestion(i, scores[i], page).at(ox[i], oy[i]));
   }
   return out;
+}
+
+/// How much of each circle's unprinted inside is covered by pen, given where
+/// its ring and letter are printed (the website's mask). A full fill covers
+/// nearly all of it; a tick, slash, cross or half fill only part.
+///
+/// The rule (the teacher's choice): only a full fill is an answer. Any other
+/// pen mark in the row cancels the question (shown in orange, the teacher can
+/// overrule it): a fill plus another mark is "multiple", a mark without a full
+/// fill is "uncertain" with no best guess.
+List<QuestionReading> _readByMask(
+  double Function(double, double) at,
+  List<PaperQuestion> qs,
+  List<double> ox,
+  List<double> oy,
+  double pxPerMm,
+  double sourcePxPerMm,
+  PaperReadOptions options,
+) {
+  final st = 1 / pxPerMm;
+  // How dark black print came out on this photo: the printed cells.
+  final printDark = <double>[];
+  for (var i = 0; i < qs.length; i++) {
+    for (final b in qs[i].bubbles) {
+      for (var y = b.rect.y; y < b.rect.y + b.rect.h; y += st) {
+        for (var x = b.rect.x; x < b.rect.x + b.rect.w; x += st) {
+          if (b.printedAt(x, y)) printDark.add(at(x + ox[i], y + oy[i]));
+        }
+      }
+    }
+  }
+  printDark.sort();
+  final black = printDark.isEmpty ? 0.7 : printDark[printDark.length * 3 ~/ 4].clamp(0.3, 1.0).toDouble();
+
+  // Share of the unprinted inside covered by pen. Print blurs a little into
+  // its surroundings on a photo, so next to print a pixel must be darker than
+  // that spill (up to [spill] mm away) to count. A full fill covers it all
+  // round; a half fill, cross or tick leaves whole sides bare, so it is held
+  // below the fill level when any of eight directions is mostly bare.
+  final spill = math.max(0.2, 1.9 / sourcePxPerMm);
+  // set once this pen's darkness is known (below)
+  var penDarkness = double.infinity, penLevel = math.max(0.15, 0.35 * black), coreLevel = 0.55 * black;
+  double cover(PaperBubble b, double dx, double dy) {
+    final cx = b.rect.cx, cy = b.rect.cy, r = 0.85 * math.min(b.rect.w, b.rect.h) / 2;
+    final cw = b.rect.w / PaperBubble.maskSize, ch = b.rect.h / PaperBubble.maskSize;
+    final printed = [
+      for (var k = 0; k < b.mask!.length; k++)
+        if (b.mask![k])
+          (b.rect.x + (k % PaperBubble.maskSize + 0.5) * cw, b.rect.y + (k ~/ PaperBubble.maskSize + 0.5) * ch),
+    ];
+    final n = (2 * r / st).floor() + 1;
+    // per sample: 0 outside or on print, 1 free, 2 free and clear of print spill; dark samples
+    final kind = Uint8List(n * n), inked = Uint8List(n * n), core = Uint8List(n * n);
+    for (var j = 0; j < n; j++) {
+      for (var i = 0; i < n; i++) {
+        final x = -r + i * st, y = -r + j * st;
+        if (x * x + y * y > r * r) continue;
+        final px = cx + x, py = cy + y;
+        if (b.printedAt(px, py)) {
+          // print is dark anyway; it joins a stroke drawn across it
+          if (at(px + dx, py + dy) > penLevel) inked[j * n + i] = 1;
+          continue;
+        }
+        var d = 1e9;
+        for (final (qx, qy) in printed) {
+          final ex = math.max(0.0, (px - qx).abs() - cw / 2), ey = math.max(0.0, (py - qy).abs() - ch / 2);
+          final dd = ex * ex + ey * ey;
+          if (dd < d) d = dd;
+        }
+        d = math.sqrt(d);
+        final expect = d >= spill ? 0.0 : black * (1 - d / spill);
+        // so close to print that even a fill would not show: not counted
+        if (penDarkness - expect <= penLevel) continue;
+        kind[j * n + i] = d >= 0.2 ? 2 : 1;
+        final v = at(px + dx, py + dy);
+        if (v - expect > penLevel) inked[j * n + i] = 1;
+        if (d >= 0.2 && v > coreLevel) core[j * n + i] = 1;
+      }
+    }
+    // Pen strokes are blobs that reach clear paper; dark rims along the print
+    // (blur) never do, even joined through the print itself.
+    final keep = Uint8List(n * n), seen = Uint8List(n * n);
+    final stack = <int>[];
+    for (var s0 = 0; s0 < n * n; s0++) {
+      if (inked[s0] == 0 || seen[s0] == 1) continue;
+      final comp = <int>[];
+      var clear = 0;
+      stack.add(s0);
+      seen[s0] = 1;
+      while (stack.isNotEmpty) {
+        final p = stack.removeLast();
+        comp.add(p);
+        if (core[p] == 1) clear++;
+        final x = p % n, y = p ~/ n;
+        for (final q in [if (x > 0) p - 1, if (x < n - 1) p + 1, if (y > 0) p - n, if (y < n - 1) p + n]) {
+          if (inked[q] == 1 && seen[q] == 0) {
+            seen[q] = 1;
+            stack.add(q);
+          }
+        }
+      }
+      if (clear >= 2) {
+        for (final p in comp) {
+          keep[p] = 1;
+        }
+      }
+    }
+    var free = 0, pen = 0;
+    for (var p = 0; p < n * n; p++) {
+      if (kind[p] == 0) continue;
+      free++;
+      pen += keep[p];
+    }
+    if (free < 4) return 0;
+    final share = pen / free;
+    if (share < MaskReadOptions.filled) return share;
+    // A full fill covers every side; a half fill leaves one side bare even
+    // where a big letter hides most of that side. Each half of the circle,
+    // cut through its centre in eight directions, must be partly covered.
+    final c0 = (n - 1) / 2;
+    for (var k = 0; k < 8; k++) {
+      final ux = math.cos(k * math.pi / 4), uy = math.sin(k * math.pi / 4);
+      var f = 0, c = 0;
+      for (var p = 0; p < n * n; p++) {
+        if (kind[p] == 0 || (p % n - c0) * ux + (p ~/ n - c0) * uy <= 0) continue;
+        f++;
+        c += keep[p];
+      }
+      if (f >= 8 && c < MaskReadOptions.side * f) return math.min(share, MaskReadOptions.filled - 0.05);
+    }
+    return share;
+  }
+
+  // Each bubble on its own: the row's shift can be a little off for one
+  // circle (bent paper, print scaling), so slide it until its printed cells
+  // sit on the darkest pixels.
+  (double, double) settle(PaperBubble b, double dx0, double dy0) {
+    // the printed ring only: a pen mark inside must not pull the circle onto it
+    final cells = <(double, double)>[];
+    final r0 = math.min(b.rect.w, b.rect.h) / 2;
+    for (var y = b.rect.y; y < b.rect.y + b.rect.h; y += st) {
+      for (var x = b.rect.x; x < b.rect.x + b.rect.w; x += st) {
+        final d = math.sqrt(math.pow(x - b.rect.cx, 2) + math.pow(y - b.rect.cy, 2));
+        if (d > 0.78 * r0 && b.printedAt(x, y)) cells.add((x, y));
+      }
+    }
+    if (cells.isEmpty) return (dx0, dy0);
+    var best = -1e9, bx = dx0, by = dy0;
+    // up to 1 mm off the row's shift: coarse, then fine around the best
+    void search(double fx, double fy, double range, double step) {
+      for (var ddy = -range; ddy <= range + 1e-9; ddy += step) {
+        for (var ddx = -range; ddx <= range + 1e-9; ddx += step) {
+          final ex = fx + ddx - dx0, ey = fy + ddy - dy0;
+          var s = 0.0;
+          for (final (x, y) in cells) {
+            s += at(x + fx + ddx, y + fy + ddy);
+          }
+          s -= 0.02 * cells.length * (ex * ex + ey * ey);
+          if (s > best) {
+            best = s;
+            bx = fx + ddx;
+            by = fy + ddy;
+          }
+        }
+      }
+    }
+
+    search(dx0, dy0, 1.0, st);
+    search(bx, by, st, 0.5 * st);
+    return (bx, by);
+  }
+
+  final shifts = [
+    for (var i = 0; i < qs.length; i++) [for (final b in qs[i].bubbles) settle(b, ox[i], oy[i])],
+  ];
+  // How dark this pen came out: the darkest circle of each question (its
+  // fill, where answered), away from print. A light blue pen must still count.
+  final penDark = <double>[];
+  for (var i = 0; i < qs.length; i++) {
+    var most = 0.0;
+    for (var j = 0; j < 4; j++) {
+      final b = qs[i].bubbles[j];
+      final (dx, dy) = shifts[i][j];
+      final r = 0.7 * math.min(b.rect.w, b.rect.h) / 2;
+      var sum = 0.0, cnt = 0;
+      for (var y = -r; y <= r; y += st) {
+        for (var x = -r; x <= r; x += st) {
+          if (x * x + y * y > r * r || b.nearPrint(b.rect.cx + x, b.rect.cy + y)) continue;
+          sum += at(b.rect.cx + x + dx, b.rect.cy + y + dy);
+          cnt++;
+        }
+      }
+      if (cnt > 0) most = math.max(most, sum / cnt);
+    }
+    penDark.add(most);
+  }
+  penDark.sort();
+  final pen = math.min(black, penDark.isEmpty ? black : penDark[penDark.length * 3 ~/ 4]);
+  if (pen < 0.7 * black) {
+    // a pen lighter than print: lower the bars, and leave out what lies so
+    // close to print that even its fill would not show
+    penDarkness = pen;
+    penLevel = math.max(0.15, 0.6 * pen);
+    coreLevel = penLevel;
+  }
+
+  return [
+    for (var i = 0; i < qs.length; i++)
+      () {
+        final score = [for (var j = 0; j < 4; j++) cover(qs[i].bubbles[j], shifts[i][j].$1, shifts[i][j].$2)];
+        return classifyMaskedQuestion(i, score, options).at(ox[i], oy[i]);
+      }(),
+  ];
+}
+
+/// Thresholds on pen coverage of a circle's unprinted inside (masked papers).
+class MaskReadOptions {
+  /// Share covered for a full fill.
+  static const filled = 0.55;
+
+  /// Share covered by any pen mark (tick, slash, cross, half fill).
+  static const mark = 0.05;
+
+  /// Least share of each half of the circle that a full fill covers.
+  static const side = 0.18;
+}
+
+QuestionReading classifyMaskedQuestion(int index, List<double> score, PaperReadOptions _) {
+  final marked = [
+    for (var i = 0; i < score.length; i++)
+      if (score[i] >= MaskReadOptions.filled) i,
+  ];
+  final touched = [
+    for (var i = 0; i < score.length; i++)
+      if (score[i] >= MaskReadOptions.mark) i,
+  ];
+  final GroupStatus status;
+  if (marked.length > 1 || (marked.length == 1 && touched.length > 1)) {
+    status = GroupStatus.multiple;
+  } else if (marked.isEmpty) {
+    status = touched.isEmpty ? GroupStatus.blank : GroupStatus.uncertain; // a mark that is not a full fill
+  } else {
+    status = GroupStatus.ok;
+  }
+  return QuestionReading(index, score, marked, touched, status, null);
 }
 
 /// The shift of the page at (x, y) mm, from the rows found around it and the
