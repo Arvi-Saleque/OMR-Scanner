@@ -49,8 +49,8 @@ class PaperLayout {
         for (final q in j['questions'] as List)
           PaperQuestion(
             [
-              for (final b in (q as Map<String, dynamic>)['b'] as List)
-                PaperBubble(rect(b as List), n(b[4])),
+              for (final (j, b) in ((q as Map<String, dynamic>)['b'] as List).indexed)
+                PaperBubble(rect(b as List), n(b[4]), parseMask((q['m'] as List?)?.elementAtOrNull(j))),
             ],
             own: q['own'] as bool? ?? false,
           ),
@@ -77,6 +77,7 @@ class PaperLayout {
             {
               'b': [for (final b in q.bubbles) [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.ink]],
               'own': q.own,
+              if (q.bubbles.every((b) => b.mask != null)) 'm': [for (final b in q.bubbles) maskToHex(b.mask!)],
             },
         ],
       };
@@ -107,7 +108,58 @@ class PaperBubble {
   /// Share of dark pixels inside [rect] on the blank printed page (the printed
   /// letter and circle), so pen marks can be told apart from print.
   final double ink;
-  const PaperBubble(this.rect, this.ink);
+
+  /// Where the ring and letter are printed: [maskSize] x [maskSize] cells over
+  /// [rect], row by row, true = printed. Null on papers made before the
+  /// website stored it (then only [ink] is known).
+  final List<bool>? mask;
+  const PaperBubble(this.rect, this.ink, [this.mask]);
+
+  static const maskSize = 16;
+
+  /// Whether (x, y) mm is printed or within [slack] cells of print (camera
+  /// blur and alignment). Outside the box counts as printed.
+  bool nearPrint(double x, double y, [int slack = 1]) {
+    final m = mask!;
+    final cx = ((x - rect.x) / rect.w * maskSize).floor(), cy = ((y - rect.y) / rect.h * maskSize).floor();
+    if (cx < 0 || cy < 0 || cx >= maskSize || cy >= maskSize) return true;
+    for (var dy = -slack; dy <= slack; dy++) {
+      for (var dx = -slack; dx <= slack; dx++) {
+        final xx = cx + dx, yy = cy + dy;
+        if (xx >= 0 && yy >= 0 && xx < maskSize && yy < maskSize && m[yy * maskSize + xx]) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Whether (x, y) mm is printed itself.
+  bool printedAt(double x, double y) {
+    final cx = ((x - rect.x) / rect.w * maskSize).floor(), cy = ((y - rect.y) / rect.h * maskSize).floor();
+    if (cx < 0 || cy < 0 || cx >= maskSize || cy >= maskSize) return false;
+    return mask![cy * maskSize + cx];
+  }
+}
+
+/// The website's 64 hex digits, first cell in the high bit of the first digit.
+List<bool>? parseMask(Object? hex) {
+  if (hex is! String || hex.length != 64) return null;
+  final out = <bool>[];
+  for (final ch in hex.split('')) {
+    final v = int.tryParse(ch, radix: 16);
+    if (v == null) return null;
+    for (var b = 3; b >= 0; b--) {
+      out.add((v >> b) & 1 == 1);
+    }
+  }
+  return out;
+}
+
+String maskToHex(List<bool> m) {
+  final sb = StringBuffer();
+  for (var i = 0; i < m.length; i += 4) {
+    sb.write(((m[i] ? 8 : 0) | (m[i + 1] ? 4 : 0) | (m[i + 2] ? 2 : 0) | (m[i + 3] ? 1 : 0)).toRadixString(16));
+  }
+  return sb.toString();
 }
 
 const stripCells = 32;

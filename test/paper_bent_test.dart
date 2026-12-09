@@ -10,7 +10,7 @@ import 'package:omr_scanner/core/scan/bubble_reader.dart' show GroupStatus;
 import 'package:omr_scanner/core/scan/gray_image.dart';
 import 'package:omr_scanner/core/sheet_layout.dart';
 
-const px = 6.0; // px per mm
+var px = 6.0; // px per mm
 const pageW = 210.0, pageH = 297.0;
 
 /// Draws a page: per question a stem line of "text" and a 2x2 block of
@@ -22,6 +22,9 @@ const pageW = 210.0, pageH = 297.0;
   Set<int> faintInside = const {},
   Set<int> borderTick = const {},
   double penDark = 0.85,
+  bool masks = false,
+  Map<int, String> wrongWay = const {},
+  Set<int> slashBeside = const {},
 }) {
   final w = (pageW * px).round(), h = (pageH * px).round();
   final flat = Float32List(w * h); // ink 0..1 on the flat page
@@ -53,6 +56,20 @@ const pageW = 210.0, pageH = 297.0;
     }
   }
 
+  void line(double x0, double y0, double x1, double y1, double v) {
+    const half = 0.18; // a 0.36 mm pen line
+    final len = math.sqrt(math.pow(x1 - x0, 2) + math.pow(y1 - y0, 2));
+    for (var y = ((math.min(y0, y1) - 1) * px).floor(); y <= ((math.max(y0, y1) + 1) * px).ceil(); y++) {
+      for (var x = ((math.min(x0, x1) - 1) * px).floor(); x <= ((math.max(x0, x1) + 1) * px).ceil(); x++) {
+        final t = (((x / px - x0) * (x1 - x0) + (y / px - y0) * (y1 - y0)) / (len * len)).clamp(0.0, 1.0);
+        final d = math.sqrt(math.pow(x / px - x0 - t * (x1 - x0), 2) + math.pow(y / px - y0 - t * (y1 - y0), 2));
+        if (d <= half) pen[y * w + x] = math.max(pen[y * w + x], v);
+      }
+    }
+  }
+
+  void slash(double cx, double cy, double r) => line(cx - 0.9 * r, cy + 0.8 * r, cx + 0.9 * r, cy - 0.8 * r, penDark);
+
   final questions = <PaperQuestion>[];
   const r = 1.6;
   for (var i = 0; i < answers.length; i++) {
@@ -67,7 +84,26 @@ const pageW = 210.0, pageH = 297.0;
       ring(cx, cy, r);
       disc(flat, cx + 0.2 * (j - 1.5), cy, 0.55, 1); // the printed letter
       bar(cx + 3, cy - 1.4, cx + 18, cy + 1.4); // option text
-      if (answers[i] == j) disc(pen, cx, cy, r * 0.85, faintInside.contains(i) ? 0.5 : penDark);
+      final odd = wrongWay[i];
+      if (answers[i] == j && odd == null) disc(pen, cx, cy, r * 0.85, faintInside.contains(i) ? 0.5 : penDark);
+      if (answers[i] == j && odd == 'slash') slash(cx, cy, r);
+      if (answers[i] == j && odd == 'cross') {
+        line(cx - 0.8 * r, cy - 0.8 * r, cx + 0.8 * r, cy + 0.8 * r, penDark);
+        line(cx - 0.8 * r, cy + 0.8 * r, cx + 0.8 * r, cy - 0.8 * r, penDark);
+      }
+      if (answers[i] == j && odd == 'tick') {
+        line(cx - 0.7 * r, cy, cx - 0.15 * r, cy + 0.7 * r, penDark);
+        line(cx - 0.15 * r, cy + 0.7 * r, cx + 0.9 * r, cy - 0.9 * r, penDark);
+      }
+      if (answers[i] == j && odd == 'half') {
+        for (var y = ((cy - r) * px).floor(); y <= (cy * px).floor(); y++) {
+          for (var x = ((cx - r) * px).floor(); x <= ((cx + r) * px).ceil(); x++) {
+            final d = math.sqrt(math.pow(x / px - cx, 2) + math.pow(y / px - cy, 2));
+            if (d <= 0.85 * r) pen[y * w + x] = math.max(pen[y * w + x], penDark);
+          }
+        }
+      }
+      if (slashBeside.contains(i) && j == (answers[i] + 1) % 4) slash(cx, cy, r);
       if (borderTick.contains(i) && j == (answers[i] + 1) % 4) disc(pen, cx + r * 1.15, cy - r * 0.6, 0.5, 0.85);
       // ink share of the box on the blank page, as the website stores it
       var dark = 0, n = 0;
@@ -77,7 +113,26 @@ const pageW = 210.0, pageH = 297.0;
           if (flat[y * w + x] > 0.5) dark++;
         }
       }
-      bubbles.add(PaperBubble(RectMm(cx - r, cy - r, 2 * r, 2 * r), dark / n));
+      // the printed shape, as the website stores it: 16x16 cells, set where print is
+      List<bool>? mask;
+      if (masks) {
+        const m = PaperBubble.maskSize;
+        mask = [
+          for (var k = 0; k < m * m; k++)
+            () {
+              var ink = 0, all = 0;
+              final x0 = cx - r + (k % m) * 2 * r / m, y0 = cy - r + (k ~/ m) * 2 * r / m;
+              for (var y = (y0 * px).floor(); y < ((y0 + 2 * r / m) * px).ceil(); y++) {
+                for (var x = (x0 * px).floor(); x < ((x0 + 2 * r / m) * px).ceil(); x++) {
+                  all++;
+                  if (flat[y * w + x] > 0.5) ink++;
+                }
+              }
+              return ink > 0.15 * all;
+            }(),
+        ];
+      }
+      bubbles.add(PaperBubble(RectMm(cx - r, cy - r, 2 * r, 2 * r), dark / n, mask));
     }
     questions.add(PaperQuestion(bubbles));
   }
@@ -157,5 +212,45 @@ void main() {
     final (im, layout) = page(answers, bulge, penDark: 0.42);
     final q = readPaperBubbles(im, layout, px);
     expect([for (final r in q) r.value], answers, reason: '${q.map((r) => r.score[answers[r.index]].toStringAsFixed(2))}');
+  });
+
+  group('printed shapes known (new papers)', () {
+    // a phone photo of a whole page has about 10 px per mm
+    setUp(() => px = 10);
+    tearDown(() => px = 6);
+
+    test('full fills count, on a bent page and with a light pen', () {
+      for (final dark in [0.85, 0.42]) {
+        final (im, layout) = page(answers, bulge, masks: true, penDark: dark);
+        final q = readPaperBubbles(im, layout, px, sourcePxPerMm: px);
+        expect(
+          [for (final r in q) r.value],
+          answers,
+          reason: 'pen $dark: ${q.map((r) => r.score.map((s) => s.toStringAsFixed(2)).join('/'))}',
+        );
+        expect(q.every((r) => r.status == GroupStatus.ok), isTrue);
+      }
+    });
+
+    test('a tick, slash, cross or half fill is never an answer: the question is cancelled', () {
+      final odd = {1: 'slash', 4: 'tick', 9: 'cross', 13: 'half', 17: 'slash', 22: 'half'};
+      final (im, layout) = page(answers, bulge, masks: true, wrongWay: odd);
+      final q = readPaperBubbles(im, layout, px, sourcePxPerMm: px);
+      for (final i in odd.keys) {
+        expect(q[i].value, isNull, reason: '${odd[i]} on q${i + 1}: ${q[i].score}');
+        expect(q[i].status, GroupStatus.uncertain, reason: '${odd[i]} on q${i + 1}: ${q[i].score}');
+      }
+      for (var i = 0; i < answers.length; i++) {
+        if (!odd.containsKey(i)) expect(q[i].value, answers[i], reason: 'q${i + 1}: ${q[i].score}');
+      }
+    });
+
+    test('a fill with a slash beside it is cancelled', () {
+      final (im, layout) = page(answers, bulge, masks: true, slashBeside: {0, 7, 15, 26});
+      final q = readPaperBubbles(im, layout, px, sourcePxPerMm: px);
+      for (final i in [0, 7, 15, 26]) {
+        expect(q[i].status, GroupStatus.multiple, reason: 'q${i + 1}: ${q[i].score}');
+      }
+    });
   });
 }

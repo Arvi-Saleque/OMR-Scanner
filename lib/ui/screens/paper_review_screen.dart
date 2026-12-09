@@ -33,9 +33,11 @@ class _PaperReviewScreenState extends State<PaperReviewScreen> {
   void initState() {
     super.initState();
     final r = widget.reading;
-    // When unsure, start from the best guess, selected, so a right guess
-    // is one tap and a wrong one is simply typed over.
-    final start = r.roll ?? r.rollGuess;
+    // When unsure, start from the best guess only if every written box gave a
+    // fair reading; otherwise leave it for the teacher (a blank roll must
+    // never come out as a number).
+    final fair = r.rollDigits.where((d) => !d.empty).every((d) => d.confidence >= 0.6);
+    final start = r.roll ?? (fair ? r.rollGuess : '');
     _roll = TextEditingController(text: start)
       ..selection = TextSelection(baseOffset: 0, extentOffset: start.length);
     _flagged = r.needsReview;
@@ -198,7 +200,7 @@ class _PaperReviewScreenState extends State<PaperReviewScreen> {
   Widget _flagRow(QuestionReading q) {
     final why = q.status == GroupStatus.multiple
         ? (q.marked.length > 1 ? 'একাধিক ভরাট\n(বাতিল)' : 'পাশের ঘরে দাগ\n(বাতিল)')
-        : 'অস্পষ্ট দাগ';
+        : (q.bestGuess == null ? 'ভরাট নয় এমন দাগ\n(বাতিল)' : 'অস্পষ্ট দাগ');
     final chosen = _overrides.containsKey(q.index);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
