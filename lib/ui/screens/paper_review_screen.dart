@@ -107,7 +107,7 @@ class _PaperReviewScreenState extends State<PaperReviewScreen> {
                   child: Center(
                     child: AspectRatio(
                       aspectRatio: r.layout.pageW / r.layout.pageH,
-                      child: CustomPaint(painter: _PagePainter(_page!, r, _overrides)),
+                      child: CustomPaint(painter: _PagePainter(_page!, r, _overrides, _set.key)),
                     ),
                   ),
                 ),
@@ -233,7 +233,8 @@ class _PagePainter extends CustomPainter {
   final ui.Image image;
   final PaperReading reading;
   final Map<int, int?> overrides;
-  _PagePainter(this.image, this.reading, this.overrides);
+  final List<String> answerKey;
+  _PagePainter(this.image, this.reading, this.overrides, this.answerKey);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -246,17 +247,12 @@ class _PagePainter extends CustomPainter {
     for (final q in reading.questions) {
       final bubbles = reading.layout.questions[q.index].bubbles;
       final overridden = overrides.containsKey(q.index);
+      final key = q.index < answerKey.length ? answerKey[q.index] : '';
+      final colors = bubbleColors(q, overridden, overrides[q.index], paperLetters.indexOf(key));
       for (var i = 0; i < bubbles.length; i++) {
         final r = bubbles[i].rect;
         final b = RectMm(r.x + q.dx, r.y + q.dy, r.w, r.h); // where the row was found
-        final Color? color;
-        if (overridden) {
-          color = overrides[q.index] == i ? Colors.purple : null;
-        } else if (q.marked.contains(i) || (q.needsReview && (q.bestGuess == i || q.touched.contains(i)))) {
-          color = q.needsReview ? Colors.orange : Colors.green;
-        } else {
-          color = null;
-        }
+        final color = colors[i];
         if (color != null) {
           canvas.drawOval(Rect.fromLTWH(b.x * k, b.y * k, b.w * k, b.h * k), ring..color = color);
         }
@@ -288,3 +284,35 @@ class _PagePainter extends CustomPainter {
   @override
   bool shouldRepaint(_PagePainter old) => true;
 }
+
+/// The ring colour of each bubble on the checked page. [right] is the key's
+/// bubble (-1 when the key has none). Read as an answer: right = green; wrong
+/// = red, with the right bubble green beside it. Unclear, several or not
+/// filled marks stay orange until the teacher decides. A teacher's choice
+/// is coloured the same way (purple when the key has no answer).
+@visibleForTesting
+List<Color?> bubbleColors(QuestionReading q, bool overridden, int? chosen, int right) {
+  final out = List<Color?>.filled(4, null);
+  final int? answer;
+  if (overridden) {
+    answer = chosen;
+  } else if (q.needsReview) {
+    for (var i = 0; i < 4; i++) {
+      if (q.marked.contains(i) || q.bestGuess == i || q.touched.contains(i)) out[i] = Colors.orange;
+    }
+    return out;
+  } else {
+    answer = q.value;
+  }
+  if (answer == null || answer < 0 || answer > 3) return out;
+  if (right < 0) {
+    out[answer] = overridden ? Colors.purple : Colors.green;
+  } else if (answer == right) {
+    out[answer] = Colors.green;
+  } else {
+    out[answer] = Colors.red;
+    out[right] = Colors.green;
+  }
+  return out;
+}
+
