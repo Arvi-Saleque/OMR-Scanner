@@ -25,6 +25,7 @@ const pageW = 210.0, pageH = 297.0;
   bool masks = false,
   Map<int, String> wrongWay = const {},
   Set<int> slashBeside = const {},
+  Set<int> lostRings = const {},
 }) {
   final w = (pageW * px).round(), h = (pageH * px).round();
   final flat = Float32List(w * h); // ink 0..1 on the flat page
@@ -81,11 +82,17 @@ const pageW = 210.0, pageH = 297.0;
     final bubbles = <PaperBubble>[];
     for (var j = 0; j < 4; j++) {
       final (cx, cy) = centres[j];
-      ring(cx, cy, r);
-      disc(flat, cx + 0.2 * (j - 1.5), cy, 0.55, 1); // the printed letter
+      // the website cut off the right-hand circles (and the text's first letter)
+      final lost = lostRings.contains(i) && j.isOdd;
+      if (!lost) {
+        ring(cx, cy, r);
+        disc(flat, cx + 0.2 * (j - 1.5), cy, 0.55, 1); // the printed letter
+      }
       bar(cx + 3, cy - 1.4, cx + 18, cy + 1.4); // option text
       final odd = wrongWay[i];
-      if (answers[i] == j && odd == null) disc(pen, cx, cy, r * 0.85, faintInside.contains(i) ? 0.5 : penDark);
+      // with no circle printed, pupils fill a spot a little nearer the text
+      if (answers[i] == j && odd == null && lost) disc(pen, cx + 1.2, cy + 0.9, r * 0.95, penDark);
+      if (answers[i] == j && odd == null && !lost) disc(pen, cx, cy, r * 0.85, faintInside.contains(i) ? 0.5 : penDark);
       if (answers[i] == j && odd == 'slash') slash(cx, cy, r);
       if (answers[i] == j && odd == 'cross') {
         line(cx - 0.8 * r, cy - 0.8 * r, cx + 0.8 * r, cy + 0.8 * r, penDark);
@@ -242,6 +249,20 @@ void main() {
       }
       for (var i = 0; i < answers.length; i++) {
         if (!odd.containsKey(i)) expect(q[i].value, answers[i], reason: 'q${i + 1}: ${q[i].score}');
+      }
+    });
+
+    test('a circle that never printed: the fill beside its text counts, the blank one stays blank', () {
+      // answers on the right-hand side (খ or ঘ) for the questions that lost their circles
+      final lost = {2, 3, 10, 20};
+      final want = [for (var i = 0; i < answers.length; i++) lost.contains(i) ? (i.isEven ? 1 : 3) : answers[i]];
+      final (im, layout) = page(want, bulge, masks: true, lostRings: lost);
+      expect(layout.questions[2].bubbles[1].ringPrinted, isFalse);
+      expect(layout.questions[2].bubbles[0].ringPrinted, isTrue);
+      final q = readPaperBubbles(im, layout, px, sourcePxPerMm: px);
+      for (var i = 0; i < want.length; i++) {
+        expect(q[i].value, want[i], reason: 'q${i + 1}: ${q[i].score}');
+        expect(q[i].status, GroupStatus.ok, reason: 'q${i + 1}: ${q[i].score}');
       }
     });
 
