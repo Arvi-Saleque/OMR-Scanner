@@ -390,17 +390,32 @@ List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, dou
     }
   }
 
+  final scores = [
+    for (var i = 0; i < n; i++)
+      [
+        for (var j = 0; j < qs[i].bubbles.length; j++)
+          () {
+            final (a, b) = fits['${qs[i].own}${math.min(j, 3)}'] ?? all;
+            final print = (a + b * qs[i].bubbles[j].ink).clamp(0.0, 0.9).toDouble();
+            return ((means[i][j] - print) / math.max(0.2, 1 - print)).clamp(0.0, 1.0).toDouble();
+          }(),
+      ],
+  ];
+
+  // How dark this page's pen fills came out: a light pen or a dim, blurred
+  // photo gives full fills of only ~0.4. A fill counts from half of that
+  // (never below the stray level, never above the set threshold).
+  final tops = [for (final s in scores) s.reduce(math.max)]..sort();
+  final pen = tops[tops.length ~/ 2];
+  final page = PaperReadOptions(
+    filled: (0.5 * pen).clamp(math.min(options.stray, options.filled), options.filled).toDouble(),
+    partial: options.partial,
+    stray: options.stray,
+  );
+
   final out = <QuestionReading>[];
   for (var i = 0; i < n; i++) {
-    final score = [
-      for (var j = 0; j < qs[i].bubbles.length; j++)
-        () {
-          final (a, b) = fits['${qs[i].own}${math.min(j, 3)}'] ?? all;
-          final print = (a + b * qs[i].bubbles[j].ink).clamp(0.0, 0.9).toDouble();
-          return ((means[i][j] - print) / math.max(0.2, 1 - print)).clamp(0.0, 1.0).toDouble();
-        }(),
-    ];
-    out.add(classifyPaperQuestion(i, score, options).at(ox[i], oy[i]));
+    out.add(classifyPaperQuestion(i, scores[i], page).at(ox[i], oy[i]));
   }
   return out;
 }

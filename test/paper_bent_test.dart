@@ -21,6 +21,7 @@ const pageW = 210.0, pageH = 297.0;
   (double, double) Function(double x, double y) bend, {
   Set<int> faintInside = const {},
   Set<int> borderTick = const {},
+  double penDark = 0.85,
 }) {
   final w = (pageW * px).round(), h = (pageH * px).round();
   final flat = Float32List(w * h); // ink 0..1 on the flat page
@@ -66,7 +67,7 @@ const pageW = 210.0, pageH = 297.0;
       ring(cx, cy, r);
       disc(flat, cx + 0.2 * (j - 1.5), cy, 0.55, 1); // the printed letter
       bar(cx + 3, cy - 1.4, cx + 18, cy + 1.4); // option text
-      if (answers[i] == j) disc(pen, cx, cy, r * 0.85, faintInside.contains(i) ? 0.5 : 0.85);
+      if (answers[i] == j) disc(pen, cx, cy, r * 0.85, faintInside.contains(i) ? 0.5 : penDark);
       if (borderTick.contains(i) && j == (answers[i] + 1) % 4) disc(pen, cx + r * 1.15, cy - r * 0.6, 0.5, 0.85);
       // ink share of the box on the blank page, as the website stores it
       var dark = 0, n = 0;
@@ -150,5 +151,11 @@ void main() {
     }
     expect(q[5].value, isNull, reason: 'a faint fill is shown to the teacher (${q[5].score})');
     expect(q[5].status, isNot(GroupStatus.blank));
+  });
+
+  test('a light pen: full fills still count', () {
+    final (im, layout) = page(answers, bulge, penDark: 0.42);
+    final q = readPaperBubbles(im, layout, px);
+    expect([for (final r in q) r.value], answers, reason: '${q.map((r) => r.score[answers[r.index]].toStringAsFixed(2))}');
   });
 }
