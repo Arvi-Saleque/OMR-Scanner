@@ -12,8 +12,10 @@ import 'digit_reader.dart';
 import 'paper_layout.dart';
 
 /// Thresholds for reading pen marks on a question paper. A bubble's score is
-/// the share of its box that is dark beyond what was printed there,
-/// relative to the room left: (dark - ink) / (1 - ink), 0..1.
+/// how much darker the inside of its circle is than the printed letter alone,
+/// relative to the room left: (dark - print) / (1 - print), 0..1. Only the
+/// inside of the circle counts, as on the OMR sheet: a mark on the border or
+/// outside it is not read.
 class PaperReadOptions {
   /// Score of a filled bubble.
   final double filled;
@@ -25,7 +27,7 @@ class PaperReadOptions {
   /// row cancels the question).
   final double stray;
 
-  const PaperReadOptions({this.filled = 0.15, this.partial = 0.075, this.stray = 0.075});
+  const PaperReadOptions({this.filled = 0.3, this.partial = 0.15, this.stray = 0.2});
 }
 
 class QuestionReading {
@@ -38,7 +40,23 @@ class QuestionReading {
   final GroupStatus status;
   final int? bestGuess;
 
-  const QuestionReading(this.index, this.score, this.marked, this.touched, this.status, this.bestGuess);
+  /// Where the row was found, relative to the layout (mm). A page that does
+  /// not lie flat moves rows by a few mm even when its corners line up.
+  final double dx, dy;
+
+  const QuestionReading(
+    this.index,
+    this.score,
+    this.marked,
+    this.touched,
+    this.status,
+    this.bestGuess, {
+    this.dx = 0,
+    this.dy = 0,
+  });
+
+  QuestionReading at(double dx, double dy) =>
+      QuestionReading(index, score, marked, touched, status, bestGuess, dx: dx, dy: dy);
 
   /// Option index when the reading is unambiguous.
   int? get value => status == GroupStatus.ok ? marked.single : null;
@@ -184,75 +202,280 @@ GrayImage _sample(GrayImage photo, Homography h, RectMm r, double insetMm, doubl
 
 /// Reads every question's bubbles from a straightened page.
 ///
-/// A bubble is measured by its mean darkness, which blur and focus do not
-/// change, against what was printed there: the website's ink share times
-/// this page's print contrast (how dark black print came out in the photo,
-/// taken from all bubbles of the page; most are unmarked).
+/// 1. Finds each row of bubbles near where the layout puts it. The page is
+///    straightened from its four corners only, so a page that bulges or
+///    curls moves the middle rows by several mm: each row is searched over
+///    a wide area for its four printed circles, and the shift chosen must
+///    agree with the rows around it (a page bends smoothly), so a row is not
+///    taken for the row above or below.
+/// 2. Measures the inside of each circle only (as the OMR sheet does) and
+///    compares it with what the printed letter alone gives on this photo.
 List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, double pxPerMm,
     {PaperReadOptions options = const PaperReadOptions()}) {
   final bg = PaperBackground.of(warped, (6 * pxPerMm).round());
   final dark = darknessMap(warped, bg);
   final w = warped.width, h = warped.height;
-
-  /// Mean darkness in a rectangle (mm), inset a little from its edge.
-  double meanDark(RectMm r, double ox, double oy) {
-    const inset = 0.08;
-    final x0 = ((r.x + r.w * inset + ox) * pxPerMm).round(), x1 = ((r.x + r.w * (1 - inset) + ox) * pxPerMm).round();
-    final y0 = ((r.y + r.h * inset + oy) * pxPerMm).round(), y1 = ((r.y + r.h * (1 - inset) + oy) * pxPerMm).round();
-    var n = 0, d = 0.0;
-    for (var y = math.max(0, y0); y < math.min(h, y1); y++) {
-      for (var x = math.max(0, x0); x < math.min(w, x1); x++) {
-        n++;
-        d += dark[y * w + x];
-      }
-    }
-    return n == 0 ? 0 : d / n;
+  double at(double xMm, double yMm) {
+    final x = (xMm * pxPerMm).round(), y = (yMm * pxPerMm).round();
+    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    return dark[y * w + x];
   }
 
-  // 1. Small local search per row: shift it so the printed letters line up
-  //    best, counting each bubble only up to its printed ink (a pen fill must
-  //    not pull the row towards it).
-  final means = <List<double>>[];
-  for (final q in layout.questions) {
-    var bx = 0.0, by = 0.0, best = -1.0;
-    for (var oy = -1.0; oy <= 1.0 + 1e-9; oy += 0.25) {
-      for (var ox = -1.0; ox <= 1.0 + 1e-9; ox += 0.25) {
-        var s = 0.0;
-        for (final b in q.bubbles) {
-          s += math.min(meanDark(b.rect, ox, oy), b.ink);
+  final qs = layout.questions;
+  final n = qs.length;
+  if (n == 0) return const [];
+
+  // How well the printed circles sit at a shift: dark on the circle, light
+  // just outside it. A pen fill keeps the circle dark, so it does not pull.
+  const dirs = 24;
+  final cs = [for (var k = 0; k < dirs; k++) math.cos(2 * math.pi * k / dirs)];
+  final sn = [for (var k = 0; k < dirs; k++) math.sin(2 * math.pi * k / dirs)];
+  // All four must sit on circles: a shift by one row often lands two of
+  // them on the next row's circles and the rest on text, so the weakest
+  // counts as much as the average.
+  double fit(PaperQuestion q, double ox, double oy) {
+    var s = 0.0, worst = 1e9;
+    for (final b in q.bubbles) {
+      final cx = b.rect.cx + ox, cy = b.rect.cy + oy, r = math.min(b.rect.w, b.rect.h) / 2;
+      var on = 0.0, off = 0.0;
+      for (var k = 0; k < dirs; k++) {
+        var m = 0.0;
+        for (final f in const [0.84, 0.94, 1.04]) {
+          m = math.max(m, at(cx + cs[k] * r * f, cy + sn[k] * r * f));
         }
-        s -= 0.002 * (ox * ox + oy * oy);
-        if (s > best) {
-          best = s;
-          bx = ox;
-          by = oy;
+        on += m;
+        off += at(cx + cs[k] * r * 1.45, cy + sn[k] * r * 1.45);
+      }
+      s += (on - off) / dirs;
+      worst = math.min(worst, (on - off) / dirs);
+    }
+    return (s / q.bubbles.length + worst) / 2;
+  }
+
+  // Coarse search per row, keeping its best few places.
+  const rx = 4.0, ry = 8.0, step = 0.5;
+  final nx = (2 * rx / step).round() + 1, ny = (2 * ry / step).round() + 1;
+  final peaks = <List<(double, double, double)>>[];
+  for (final q in qs) {
+    final map = Float64List(nx * ny);
+    for (var j = 0; j < ny; j++) {
+      for (var i = 0; i < nx; i++) {
+        map[j * nx + i] = fit(q, -rx + i * step, -ry + j * step);
+      }
+    }
+    final list = <(double, double, double)>[];
+    for (var j = 0; j < ny; j++) {
+      for (var i = 0; i < nx; i++) {
+        final v = map[j * nx + i];
+        var top = true;
+        for (var dj = -1; dj <= 1 && top; dj++) {
+          for (var di = -1; di <= 1; di++) {
+            final ii = i + di, jj = j + dj;
+            if ((di != 0 || dj != 0) && ii >= 0 && jj >= 0 && ii < nx && jj < ny && map[jj * nx + ii] > v) {
+              top = false;
+              break;
+            }
+          }
+        }
+        if (top) list.add((-rx + i * step, -ry + j * step, v));
+      }
+    }
+    list.sort((a, b) => b.$3.compareTo(a.$3));
+    peaks.add(list.take(10).toList());
+  }
+
+  // Each row's shift must agree with its neighbours (and the corners, which
+  // the straightening put in place).
+  final centre = [
+    for (final q in qs)
+      (
+        q.bubbles.map((b) => b.rect.cx).reduce((a, b) => a + b) / 4,
+        q.bubbles.map((b) => b.rect.cy).reduce((a, b) => a + b) / 4,
+      ),
+  ];
+  final ox = List<double>.filled(n, 0), oy = List<double>.filled(n, 0);
+  double pick(int i, double px, double py, double pull) {
+    var best = -1e9;
+    for (final p in peaks[i]) {
+      final d2 = (p.$1 - px) * (p.$1 - px) + (p.$2 - py) * (p.$2 - py);
+      final v = p.$3 - pull * d2;
+      if (v > best) {
+        best = v;
+        ox[i] = p.$1;
+        oy[i] = p.$2;
+      }
+    }
+    return best;
+  }
+
+  for (var i = 0; i < n; i++) {
+    if (peaks[i].isNotEmpty) pick(i, 0, 0, 0.001);
+  }
+  for (var round = 0; round < 4; round++) {
+    final px = List<double>.filled(n, 0), py = List<double>.filled(n, 0);
+    for (var i = 0; i < n; i++) {
+      final (x, y) = centre[i];
+      final p = _neighbourShift(layout, centre, ox, oy, x, y, skip: i);
+      px[i] = p.$1;
+      py[i] = p.$2;
+    }
+    for (var i = 0; i < n; i++) {
+      if (peaks[i].isNotEmpty) pick(i, px[i], py[i], 0.02);
+    }
+  }
+
+  // Fine search around the chosen place.
+  for (var i = 0; i < n; i++) {
+    var best = -1e9, bx = ox[i], by = oy[i];
+    for (var dy = -0.5; dy <= 0.5 + 1e-9; dy += 0.125) {
+      for (var dx = -0.5; dx <= 0.5 + 1e-9; dx += 0.125) {
+        final v = fit(qs[i], ox[i] + dx, oy[i] + dy);
+        if (v > best) {
+          best = v;
+          bx = ox[i] + dx;
+          by = oy[i] + dy;
         }
       }
     }
-    means.add([for (final b in q.bubbles) meanDark(b.rect, bx, by)]);
+    ox[i] = bx;
+    oy[i] = by;
   }
 
-  // 2. Print contrast of this photo.
-  final ratios = <double>[
-    for (var i = 0; i < means.length; i++)
-      for (var j = 0; j < 4; j++)
-        if (layout.questions[i].bubbles[j].ink > 0.05) means[i][j] / layout.questions[i].bubbles[j].ink,
-  ]..sort();
-  final contrast = ratios.isEmpty ? 0.8 : ratios[ratios.length ~/ 2].clamp(0.3, 1.2).toDouble();
+  // 2. Inside of each circle (72% of its radius, like the OMR sheet).
+  double inside(PaperBubble b, double dx, double dy) {
+    final cx = b.rect.cx + dx, cy = b.rect.cy + dy, r = 0.72 * math.min(b.rect.w, b.rect.h) / 2;
+    final st = 1 / pxPerMm;
+    var s = 0.0, c = 0;
+    for (var y = -r; y <= r; y += st) {
+      for (var x = -r; x <= r; x += st) {
+        if (x * x + y * y > r * r) continue;
+        s += at(cx + x, cy + y);
+        c++;
+      }
+    }
+    return c == 0 ? 0 : s / c;
+  }
 
-  // 3. Pen score: darkness beyond the print, as a share of the unprinted room.
+  final means = [
+    for (var i = 0; i < n; i++) [for (final b in qs[i].bubbles) inside(b, ox[i], oy[i])],
+  ];
+
+  // What the printed letter alone gives inside the circle on this photo:
+  // it follows the layout's ink share, so fit dark = a + b * ink over the
+  // page's bubbles (most are unmarked), leaving out the pen-marked ones.
+  // Each letter (ক খ গ ঘ, and the website's own bubbles apart) gets its own
+  // line when the page has enough of it: ক puts more ink in the middle of
+  // its circle than ঘ for the same share of its box.
+  (double, double) fitOf(bool Function(int i, int j) take) {
+    final ink = <double>[], val = <double>[];
+    for (var i = 0; i < n; i++) {
+      for (var j = 0; j < qs[i].bubbles.length; j++) {
+        if (!take(i, j)) continue;
+        ink.add(qs[i].bubbles[j].ink);
+        val.add(means[i][j]);
+      }
+    }
+    return _printFit(ink, val);
+  }
+
+  final all = fitOf((i, j) => true);
+  final fits = <String, (double, double)>{};
+  for (final own in [false, true]) {
+    for (var j = 0; j < 4; j++) {
+      final count = [
+        for (final q in qs)
+          if (q.own == own && q.bubbles.length > j) 1,
+      ].length;
+      fits['$own$j'] = count >= 8 ? fitOf((i, jj) => qs[i].own == own && jj == j) : all;
+    }
+  }
+
   final out = <QuestionReading>[];
-  for (var i = 0; i < means.length; i++) {
+  for (var i = 0; i < n; i++) {
     final score = [
-      for (var j = 0; j < 4; j++)
+      for (var j = 0; j < qs[i].bubbles.length; j++)
         () {
-          final ink = layout.questions[i].bubbles[j].ink;
-          return ((means[i][j] - contrast * ink) / (contrast * math.max(0.2, 1 - ink))).clamp(0.0, 1.0).toDouble();
+          final (a, b) = fits['${qs[i].own}${math.min(j, 3)}'] ?? all;
+          final print = (a + b * qs[i].bubbles[j].ink).clamp(0.0, 0.9).toDouble();
+          return ((means[i][j] - print) / math.max(0.2, 1 - print)).clamp(0.0, 1.0).toDouble();
         }(),
     ];
-    out.add(classifyPaperQuestion(i, score, options));
+    out.add(classifyPaperQuestion(i, score, options).at(ox[i], oy[i]));
   }
   return out;
+}
+
+/// The shift of the page at (x, y) mm, from the rows found around it and the
+/// four corners (shift 0): a weighted median of the nearest ones.
+(double, double) _neighbourShift(
+  PaperLayout layout,
+  List<(double, double)> centre,
+  List<double> ox,
+  List<double> oy,
+  double x,
+  double y, {
+  int skip = -1,
+}) {
+  final pts = <(double, double, double, double)>[]; // dist, dx, dy, weight
+  for (var i = 0; i < centre.length; i++) {
+    if (i == skip) continue;
+    final d = math.sqrt(math.pow(centre[i].$1 - x, 2) + math.pow(centre[i].$2 - y, 2));
+    pts.add((d, ox[i], oy[i], 1.0));
+  }
+  for (final m in layout.markers) {
+    final d = math.sqrt(math.pow(m.x - x, 2) + math.pow(m.y - y, 2));
+    pts.add((d, 0, 0, 1.0));
+  }
+  pts.sort((a, b) => a.$1.compareTo(b.$1));
+  final near = pts.take(6).toList();
+  double wmed(List<(double, double)> vw) {
+    vw.sort((a, b) => a.$1.compareTo(b.$1));
+    final total = vw.fold(0.0, (s, e) => s + e.$2);
+    var acc = 0.0;
+    for (final e in vw) {
+      acc += e.$2;
+      if (acc >= total / 2) return e.$1;
+    }
+    return vw.last.$1;
+  }
+
+  final ws = [for (final p in near) p.$4 / ((p.$1 + 5) * (p.$1 + 5))];
+  return (
+    wmed([for (var k = 0; k < near.length; k++) (near[k].$2, ws[k])]),
+    wmed([for (var k = 0; k < near.length; k++) (near[k].$3, ws[k])]),
+  );
+}
+
+/// Least-squares line through (ink, dark), refitted without the points well
+/// above it (pen marks), so the line is the print alone.
+(double, double) _printFit(List<double> x, List<double> y) {
+  var keep = List<bool>.filled(x.length, true);
+  var a = 0.0, b = 1.0;
+  for (var it = 0; it < 4; it++) {
+    var n = 0, sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+    for (var i = 0; i < x.length; i++) {
+      if (!keep[i]) continue;
+      n++;
+      sx += x[i];
+      sy += y[i];
+      sxx += x[i] * x[i];
+      sxy += x[i] * y[i];
+    }
+    if (n < 3) break;
+    final den = n * sxx - sx * sx;
+    b = den.abs() < 1e-9 ? 0 : (n * sxy - sx * sy) / den;
+    if (b < 0) b = 0;
+    a = (sy - b * sx) / n;
+    final res = [for (var i = 0; i < x.length; i++) y[i] - (a + b * x[i])];
+    final kept = [
+      for (var i = 0; i < x.length; i++)
+        if (keep[i]) res[i].abs(),
+    ]..sort();
+    final mad = kept[kept.length ~/ 2];
+    final lim = math.max(0.04, 3 * mad);
+    keep = [for (final r in res) r < lim];
+  }
+  return (a, b);
 }
 
 QuestionReading classifyPaperQuestion(int index, List<double> score, PaperReadOptions o) {

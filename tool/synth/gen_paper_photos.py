@@ -69,7 +69,7 @@ def write_digit(img, box, d_img, rng, color):
     img[oy:oy + size, ox:ox + size] = (region * (1 - a) + np.array(color, np.float32) * a).astype(np.uint8)
 
 
-def make_case(name, seed, rot=0, tilt=0.12, shadow=0.0, curl=0.0, pen=(30, 30, 30), scale=1.0, roll_len=3):
+def make_case(name, seed, rot=0, tilt=0.12, shadow=0.0, curl=0.0, sag=0.0, side=0.0, pen=(30, 30, 30), scale=1.0, roll_len=3):
     rng = np.random.default_rng(seed)
     img = base.copy()
     truth = {"examCode": exam_code, "setIndex": set_index, "questions": []}
@@ -113,6 +113,12 @@ def make_case(name, seed, rot=0, tilt=0.12, shadow=0.0, curl=0.0, pen=(30, 30, 3
         dy = curl * PX * np.sin(xs / w * math.pi) * np.sin(ys / h * math.pi * 2)
         img = cv2.remap(img, xs, ys + dy, cv2.INTER_LINEAR, borderValue=(255, 255, 255))
 
+    if sag or side:
+        # paper not lying flat: the middle of the page bulges, the corners stay put
+        ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+        bump = np.sin(ys / h * math.pi) * (0.6 + 0.4 * np.sin(xs / w * math.pi))
+        img = cv2.remap(img, xs + side * PX * bump, ys + sag * PX * bump, cv2.INTER_LINEAR, borderValue=(255, 255, 255))
+
     W, H = 3000, 4000
     pw = W * 0.72 * scale
     ph = pw * h / w
@@ -154,6 +160,13 @@ cases = [
     dict(name="blue_pen", seed=6, pen=(150, 60, 20)),
     dict(name="paper_curl", seed=7, curl=1.8),
     dict(name="small_in_frame", seed=8, scale=0.6, roll_len=2),
+]
+cases += [
+    dict(name="sag3", seed=11, sag=3),
+    dict(name="sag5", seed=12, sag=5, tilt=0.2),
+    dict(name="sag6_side2", seed=13, sag=6, side=2),
+    dict(name="sag_down5", seed=14, sag=-5, rot=180),
+    dict(name="sag4_curl", seed=15, sag=4, curl=1.5, side=-1.5),
 ]
 for c in (cases if len(sys.argv) <= 7 else []):
     make_case(**c)

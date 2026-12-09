@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app_build.dart';
 import '../../core/sheet_config.dart';
 import '../../services/app_state.dart';
 import '../../services/online_state.dart';
@@ -22,7 +23,14 @@ class HomeScreen extends StatelessWidget {
             listenable: Listenable.merge([tabs, OnlineState.instance]),
             builder: (context, _) => Scaffold(
               appBar: AppBar(
-                title: const Text('OMR স্ক্যানার'),
+                title: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('OMR স্ক্যানার'),
+                    Text('বিল্ড $appBuild', style: TextStyle(fontSize: 12)),
+                  ],
+                ),
                 actions: [
                   if (tabs.index == 0 && OnlineState.instance.signedIn)
                     PopupMenuButton<String>(
