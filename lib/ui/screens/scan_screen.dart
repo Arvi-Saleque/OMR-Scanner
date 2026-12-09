@@ -55,17 +55,26 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    final cam = _cam;
-    if (cam == null || !cam.value.isInitialized) return;
-    if (s == AppLifecycleState.inactive) {
-      cam.dispose();
+    if (s == AppLifecycleState.inactive || s == AppLifecycleState.paused) {
+      // Let the camera go while the app is away (a screenshot, the
+      // notification shade, another app)...
+      final cam = _cam;
+      if (cam == null) return;
       _cam = null;
+      if (mounted) setState(() {});
+      cam.dispose();
     } else if (s == AppLifecycleState.resumed) {
-      _start();
+      // ...and take it back on return. (This used to return early once the
+      // camera was gone, so it never came back: an endless spinner.)
+      if (_cam == null) _start();
     }
   }
 
+  bool _starting = false;
+
   Future<void> _start() async {
+    if (_starting) return;
+    _starting = true;
     try {
       final cams = await availableCameras();
       final back = cams.firstWhere((c) => c.lensDirection == CameraLensDirection.back,
@@ -83,10 +92,15 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         await cam.dispose();
         return;
       }
-      setState(() => _cam = cam);
+      setState(() {
+        _cam = cam;
+        _error = null;
+      });
       await _startStream();
     } on CameraException catch (e) {
-      setState(() => _error = 'ক্যামেরা চালু করা যায়নি (${e.code})। ক্যামেরার অনুমতি দিন।');
+      if (mounted) setState(() => _error = 'ক্যামেরা চালু করা যায়নি (${e.code})। ক্যামেরার অনুমতি দিন।');
+    } finally {
+      _starting = false;
     }
   }
 
@@ -94,7 +108,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     final cam = _cam;
     if (cam == null || cam.value.isStreamingImages) return;
     _stableFrames = 0;
-    await cam.startImageStream(_onFrame);
+    try {
+      await cam.startImageStream(_onFrame);
+    } on CameraException {
+      // let go meanwhile (app sent to the background); resume starts it again
+    }
   }
 
   void _onFrame(CameraImage frame) {
@@ -158,7 +176,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
           _markers = null;
           _stableFrames = 0;
         });
-        await _startStream();
+        // The camera may have been let go while the review screen was open.
+        final cam = _cam;
+        if (cam == null || !cam.value.isInitialized) {
+          await _start();
+        } else {
+          await _startStream();
+        }
       }
     }
   }

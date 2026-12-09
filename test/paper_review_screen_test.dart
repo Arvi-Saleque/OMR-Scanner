@@ -89,6 +89,9 @@ void main() {
     expect(reading.roll, isNull);
     await show(tester, exam, reading, 'review_unclear_roll');
     expect(find.text('রোল ভালোমতো পড়া যায়নি'), findsOneWidget);
+    // the best guess is filled in for the teacher to check
+    expect(find.text(reading.rollGuess), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '');
     await tester.tap(find.text('সেভ করে পরের খাতা'));
     await tester.pump();
     expect(OnlineState.instance.results, isEmpty, reason: 'cannot save without a roll');

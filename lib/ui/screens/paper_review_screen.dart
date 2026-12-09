@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/paper/paper_scanner.dart';
 import '../../core/scan/bubble_reader.dart' show GroupStatus;
 import '../../core/sheet_config.dart';
+import '../../core/sheet_layout.dart' show RectMm;
 import '../../models/online_exam.dart';
 import '../../services/online_state.dart';
 import '../../services/scan_service.dart';
@@ -32,7 +33,11 @@ class _PaperReviewScreenState extends State<PaperReviewScreen> {
   void initState() {
     super.initState();
     final r = widget.reading;
-    _roll = TextEditingController(text: r.roll ?? '');
+    // When unsure, start from the best guess, selected, so a right guess
+    // is one tap and a wrong one is simply typed over.
+    final start = r.roll ?? r.rollGuess;
+    _roll = TextEditingController(text: start)
+      ..selection = TextSelection(baseOffset: 0, extentOffset: start.length);
     _flagged = r.needsReview;
     grayToUiImage(r.warped).then((i) => mounted ? setState(() => _page = i) : i.dispose());
     grayToUiImage(r.rollImage).then((i) => mounted ? setState(() => _rollImage = i) : i.dispose());
@@ -130,8 +135,11 @@ class _PaperReviewScreenState extends State<PaperReviewScreen> {
                 labelText: 'রোল',
                 counterText: '',
                 border: const OutlineInputBorder(),
-                hintText: _rollUnclear && r.rollGuess.isNotEmpty ? 'মনে হচ্ছে ${r.rollGuess}, মিলিয়ে লিখুন' : null,
-                helperText: _rollUnclear ? null : 'হাতের লেখা থেকে পড়া হয়েছে, ছবির সাথে মিলিয়ে নিন',
+                hintText: _rollUnclear && r.rollGuess.isEmpty ? 'ছবি দেখে রোল লিখুন' : null,
+                helperText: _rollUnclear
+                    ? (r.rollGuess.isNotEmpty ? 'অনুমান করা রোল, ছবির সাথে মিলিয়ে ঠিক করুন' : null)
+                    : 'হাতের লেখা থেকে পড়া হয়েছে, ছবির সাথে মিলিয়ে নিন',
+                helperStyle: _rollUnclear ? const TextStyle(color: Colors.deepOrange) : null,
               ),
             ),
             const SizedBox(height: 12),
@@ -237,7 +245,8 @@ class _PagePainter extends CustomPainter {
       final bubbles = reading.layout.questions[q.index].bubbles;
       final overridden = overrides.containsKey(q.index);
       for (var i = 0; i < bubbles.length; i++) {
-        final b = bubbles[i].rect;
+        final r = bubbles[i].rect;
+        final b = RectMm(r.x + q.dx, r.y + q.dy, r.w, r.h); // where the row was found
         final Color? color;
         if (overridden) {
           color = overrides[q.index] == i ? Colors.purple : null;
@@ -251,8 +260,8 @@ class _PagePainter extends CustomPainter {
         }
       }
       if (q.needsReview && !overridden) {
-        final xs = bubbles.map((b) => b.rect.x), ys = bubbles.map((b) => b.rect.y);
-        final xe = bubbles.map((b) => b.rect.x + b.rect.w), ye = bubbles.map((b) => b.rect.y + b.rect.h);
+        final xs = bubbles.map((b) => b.rect.x + q.dx), ys = bubbles.map((b) => b.rect.y + q.dy);
+        final xe = bubbles.map((b) => b.rect.x + b.rect.w + q.dx), ye = bubbles.map((b) => b.rect.y + b.rect.h + q.dy);
         canvas.drawRect(
           Rect.fromLTRB(
             (xs.reduce((a, b) => a < b ? a : b) - 1) * k,

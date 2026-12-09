@@ -43,9 +43,10 @@ void main() {
     const o = PaperReadOptions();
     expect(classifyPaperQuestion(0, [0.7, 0, 0.02, 0], o).value, 0);
     expect(classifyPaperQuestion(0, [0.7, 0.6, 0, 0], o).status, GroupStatus.multiple);
-    expect(classifyPaperQuestion(0, [0.7, 0.1, 0, 0], o).status, GroupStatus.multiple);
-    expect(classifyPaperQuestion(0, [0.1, 0, 0, 0], o).status, GroupStatus.uncertain);
-    expect(classifyPaperQuestion(0, [0.03, 0.02, 0, 0], o).status, GroupStatus.blank);
+    expect(classifyPaperQuestion(0, [0.7, 0.25, 0, 0], o).status, GroupStatus.multiple);
+    expect(classifyPaperQuestion(0, [0.25, 0, 0, 0], o).status, GroupStatus.uncertain);
+    expect(classifyPaperQuestion(0, [0.7, 0.15, 0, 0], o).value, 0); // printed letter, not a pen mark
+    expect(classifyPaperQuestion(0, [0.1, 0.08, 0, 0], o).status, GroupStatus.blank);
   });
 
   test('digit model reads MNIST-like digits', () {
