@@ -147,6 +147,10 @@ List<int> readStripBits(GrayImage photo, Homography h, StripLayout s) {
 
 /// How well the layout's printed circles sit on dark rings in the photo
 /// through [h] (page mm to photo px): ring darker than just outside it.
+/// A ring fit at which the corners are taken as right (wrong corners stay
+/// under 0.01; right ones on real photos measured 0.018 to 0.09).
+const _goodFit = 0.015;
+
 double _ringFit(GrayImage photo, Homography h, PaperLayout layout) {
   var sum = 0.0, n = 0;
   for (final q in layout.questions) {
@@ -253,9 +257,18 @@ PaperReading scanPaper(
   // Then try every four (and every three, the fourth put where the page's
   // shape says): the code strip runs along the bottom edge, so it reads
   // whenever the two bottom corners are right; of those, keep the one whose
-  // printed circles sit where the layout puts them.
-  if (strip == null) {
-    var best = 0.0;
+  // printed circles sit where the layout puts them. The strip can read
+  // through a wrong top corner too, so a strip whose circles hardly line up
+  // gets the same search, and keeps its corners unless others fit better.
+  double fitOf((StripCode, List<Pt>) s) {
+    final layout = layoutFor(s.$1);
+    return layout == null ? 0 : _ringFit(photo, Homography.fromPoints(layout.markers, s.$2), layout);
+  }
+
+  final initial = strip;
+  final firstFit = initial == null || layoutFor(initial.$1) == null ? 0.0 : fitOf(initial);
+  if (strip == null || (layoutFor(strip!.$1) != null && firstFit < _goodFit)) {
+    var best = firstFit;
     void consider((StripCode, List<Pt>)? s) {
       if (s == null) return;
       final layout = layoutFor(s.$1);
@@ -263,7 +276,7 @@ PaperReading scanPaper(
         strip ??= s;
         return;
       }
-      final fit = _ringFit(photo, Homography.fromPoints(layout.markers, s.$2), layout);
+      final fit = fitOf(s);
       if (fit > best) {
         best = fit;
         strip = s;
@@ -276,8 +289,9 @@ PaperReading scanPaper(
     for (final s in _stripsFromThree(photo, anyLayout)) {
       consider(s);
     }
-    // a code misread through wrong corners lines up no circles
-    if (strip != null && layoutFor(strip!.$1) != null && best < 0.01) strip = null;
+    // a code misread through wrong corners lines up no circles; with
+    // nothing better, the first reading stays (the review shows the result)
+    if (strip != null && !identical(strip, initial) && layoutFor(strip!.$1) != null && best < 0.01) strip = initial;
   }
   if (strip == null && found == null) {
     throw const ScanException('প্রশ্নপত্রের চার কোণার কালো চিহ্ন পাওয়া যায়নি। পুরো পাতা ফ্রেমে রেখে আবার ছবি তুলুন।');
@@ -451,7 +465,7 @@ List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, dou
   }
 
   for (var i = 0; i < n; i++) {
-    if (peaks[i].isNotEmpty) pick(i, 0, 0, 0.001);
+    if (peaks[i].isNotEmpty) pick(i, 0, 0, 0.0001);
   }
   for (var round = 0; round < 4; round++) {
     final px = List<double>.filled(n, 0), py = List<double>.filled(n, 0);
