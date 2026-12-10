@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../sheet_layout.dart';
 
 /// Where everything sits on a printed question paper, as the Effy Tech website
@@ -137,6 +139,24 @@ class PaperBubble {
     final cx = ((x - rect.x) / rect.w * maskSize).floor(), cy = ((y - rect.y) / rect.h * maskSize).floor();
     if (cx < 0 || cy < 0 || cx >= maskSize || cy >= maskSize) return false;
     return mask![cy * maskSize + cx];
+  }
+
+  /// Whether the circle itself came out on the paper. Some saved papers lost
+  /// the circle of an option (the website cut it off when it moved the
+  /// options), and their mask then shows no ring: pupils fill a blank spot
+  /// next to the option's text instead. Papers without masks: assumed yes.
+  bool get ringPrinted {
+    final m = mask;
+    if (m == null) return true;
+    var ring = 0;
+    for (var k = 0; k < m.length; k++) {
+      if (!m[k]) continue;
+      final x = k % maskSize + 0.5 - maskSize / 2, y = k ~/ maskSize + 0.5 - maskSize / 2;
+      final d = math.sqrt(x * x + y * y) / (maskSize / 2);
+      if (d > 0.7 && d <= 1.0) ring++;
+    }
+    // a printed ring fills 30 or more of these 112 cells, a lost one under 20
+    return ring >= 22;
   }
 }
 

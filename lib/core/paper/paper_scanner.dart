@@ -145,6 +145,101 @@ List<int> readStripBits(GrayImage photo, Homography h, StripLayout s) {
   return [for (final d in dark) d > t ? 1 : 0];
 }
 
+/// How well the layout's printed circles sit on dark rings in the photo
+/// through [h] (page mm to photo px): ring darker than just outside it.
+/// A ring fit at which the corners are taken as right (wrong corners stay
+/// under 0.01; right ones on real photos measured 0.018 to 0.09).
+const _goodFit = 0.015;
+
+double _ringFit(GrayImage photo, Homography h, PaperLayout layout) {
+  var sum = 0.0, n = 0;
+  for (final q in layout.questions) {
+    for (final b in q.bubbles) {
+      if (!b.ringPrinted) continue;
+      final r = math.min(b.rect.w, b.rect.h) / 2;
+      var on = 0.0, off = 0.0;
+      for (var k = 0; k < 12; k++) {
+        final c = math.cos(k * math.pi / 6), s = math.sin(k * math.pi / 6);
+        final p = h.map(b.rect.cx + c * r * 0.94, b.rect.cy + s * r * 0.94);
+        final o = h.map(b.rect.cx + c * r * 1.45, b.rect.cy + s * r * 1.45);
+        on += photo.sample(p.x, p.y);
+        off += photo.sample(o.x, o.y);
+      }
+      sum += (off - on) / math.max(off, 1.0);
+      n++;
+    }
+  }
+  return n == 0 ? 0 : sum / n;
+}
+
+Iterable<(StripCode, List<Pt>)> _stripsFromThree(GrayImage photo, PaperLayout layout) sync* {
+  final m = layout.markers;
+  for (final (tri, side) in markerTriples(photo)) {
+    for (var missing = 0; missing < 4; missing++) {
+      // the page's other three corners, clockwise from the one after it
+      final known = [for (var k = 1; k <= 3; k++) (missing + k) % 4];
+      for (var start = 0; start < 3; start++) {
+        final dst = [for (var k = 0; k < 3; k++) tri[(start + k) % 3]];
+        final guess = _affineFourth([for (final i in known) m[i]], dst, m[missing]);
+        if (guess == null) continue;
+        // the photo's perspective puts it up to a few squares off the guess,
+        // where it still shows, only faint: try the darkest spots there
+        final spots = <(double, Pt)>[];
+        final step = side / 3;
+        final reach = 4 * side;
+        double box(double x, double y) {
+          var sum = 0.0;
+          for (var v = -0.3; v <= 0.31; v += 0.3) {
+            for (var u = -0.3; u <= 0.31; u += 0.3) {
+              sum += photo.sample(x + u * side, y + v * side);
+            }
+          }
+          return sum / 9;
+        }
+
+        for (var dy = -reach; dy <= reach; dy += step) {
+          for (var dx = -reach; dx <= reach; dx += step) {
+            final x = guess.x + dx, y = guess.y + dy;
+            final v = box(x, y);
+            // darker than the paper a square away all round
+            final around = [box(x - side, y), box(x + side, y), box(x, y - side), box(x, y + side)].reduce(math.max);
+            if (v < 0.8 * around) spots.add((v / around, Pt(x, y)));
+          }
+        }
+        spots.sort((a, b) => a.$1.compareTo(b.$1));
+        final tries = [guess];
+        for (final (_, p) in spots) {
+          if (tries.length >= 6) break;
+          if (tries.skip(1).every((q) => (q.x - p.x).abs() > side || (q.y - p.y).abs() > side)) tries.add(p);
+        }
+        for (final p in tries) {
+          final pts = List<Pt>.filled(4, p);
+          for (var k = 0; k < 3; k++) {
+            pts[known[k]] = dst[k];
+          }
+          final code = decodeStrip(readStripBits(photo, Homography.fromPoints(m, pts), layout.strip));
+          if (code != null) yield (code, pts);
+        }
+      }
+    }
+  }
+}
+
+/// Where [q] goes under the affine map that takes [src] to [dst] (3 points).
+Pt? _affineFourth(List<Pt> src, List<Pt> dst, Pt q) {
+  final x1 = src[1].x - src[0].x, y1 = src[1].y - src[0].y;
+  final x2 = src[2].x - src[0].x, y2 = src[2].y - src[0].y;
+  final det = x1 * y2 - x2 * y1;
+  if (det.abs() < 1e-9) return null;
+  // q - src0 = a * (src1 - src0) + b * (src2 - src0)
+  final qx = q.x - src[0].x, qy = q.y - src[0].y;
+  final a = (qx * y2 - x2 * qy) / det, b = (x1 * qy - qx * y1) / det;
+  return Pt(
+    dst[0].x + a * (dst[1].x - dst[0].x) + b * (dst[2].x - dst[0].x),
+    dst[0].y + a * (dst[1].y - dst[0].y) + b * (dst[2].y - dst[0].y),
+  );
+}
+
 /// Full pipeline for a question paper photo. [layoutFor] gives the layout of
 /// the set printed on this paper, or null when the strip names another exam.
 PaperReading scanPaper(
@@ -156,14 +251,55 @@ PaperReading scanPaper(
   PaperReadOptions options = const PaperReadOptions(),
 }) {
   final found = detectMarkers(photo);
-  if (found == null) {
+  var strip = found == null ? null : findStrip(photo, found, anyLayout);
+  // Another sheet under or beside the page can show its own corner squares,
+  // or one of the page's squares is covered, torn or printed too faintly.
+  // Then try every four (and every three, the fourth put where the page's
+  // shape says): the code strip runs along the bottom edge, so it reads
+  // whenever the two bottom corners are right; of those, keep the one whose
+  // printed circles sit where the layout puts them. The strip can read
+  // through a wrong top corner too, so a strip whose circles hardly line up
+  // gets the same search, and keeps its corners unless others fit better.
+  double fitOf((StripCode, List<Pt>) s) {
+    final layout = layoutFor(s.$1);
+    return layout == null ? 0 : _ringFit(photo, Homography.fromPoints(layout.markers, s.$2), layout);
+  }
+
+  final initial = strip;
+  final firstFit = initial == null || layoutFor(initial.$1) == null ? 0.0 : fitOf(initial);
+  if (strip == null || (layoutFor(strip.$1) != null && firstFit < _goodFit)) {
+    var best = firstFit;
+    void consider((StripCode, List<Pt>)? s) {
+      if (s == null) return;
+      final layout = layoutFor(s.$1);
+      if (layout == null) {
+        strip ??= s;
+        return;
+      }
+      final fit = fitOf(s);
+      if (fit > best) {
+        best = fit;
+        strip = s;
+      }
+    }
+
+    for (final quad in markerQuads(photo).take(80)) {
+      consider(findStrip(photo, quad, anyLayout));
+    }
+    for (final s in _stripsFromThree(photo, anyLayout)) {
+      consider(s);
+    }
+    // a code misread through wrong corners lines up no circles; with
+    // nothing better, the first reading stays (the review shows the result)
+    if (strip != null && !identical(strip, initial) && layoutFor(strip!.$1) != null && best < 0.01) strip = initial;
+  }
+  if (strip == null && found == null) {
     throw const ScanException('প্রশ্নপত্রের চার কোণার কালো চিহ্ন পাওয়া যায়নি। পুরো পাতা ফ্রেমে রেখে আবার ছবি তুলুন।');
   }
-  final strip = findStrip(photo, found, anyLayout);
   if (strip == null) {
     throw const ScanException('নিচের কোড পড়া যায়নি। পাতাটা সমান করে, আলোতে রেখে আবার ছবি তুলুন।');
   }
-  final (code, pts) = strip;
+  final (code, pts) = strip!;
   final layout = layoutFor(code);
   if (layout == null) {
     throw ScanException('এই খাতাটা অন্য পরীক্ষার (কোড ${code.examCode})।');
@@ -237,12 +373,25 @@ List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, dou
   const dirs = 24;
   final cs = [for (var k = 0; k < dirs; k++) math.cos(2 * math.pi * k / dirs)];
   final sn = [for (var k = 0; k < dirs; k++) math.sin(2 * math.pi * k / dirs)];
+  // Only circles that came out on the paper can be found (some saved papers
+  // lost an option's circle).
+  final rings = [
+    for (final q in qs)
+      () {
+        final printed = [
+          for (final b in q.bubbles)
+            if (b.ringPrinted) b,
+        ];
+        return printed.isEmpty ? q.bubbles : printed;
+      }(),
+  ];
   // All four must sit on circles: a shift by one row often lands two of
   // them on the next row's circles and the rest on text, so the weakest
   // counts as much as the average.
-  double fit(PaperQuestion q, double ox, double oy) {
+  double fit(int qi, double ox, double oy) {
     var s = 0.0, worst = 1e9;
-    for (final b in q.bubbles) {
+    final bubbles = rings[qi];
+    for (final b in bubbles) {
       final cx = b.rect.cx + ox, cy = b.rect.cy + oy, r = math.min(b.rect.w, b.rect.h) / 2;
       var on = 0.0, off = 0.0;
       for (var k = 0; k < dirs; k++) {
@@ -256,18 +405,18 @@ List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, dou
       s += (on - off) / dirs;
       worst = math.min(worst, (on - off) / dirs);
     }
-    return (s / q.bubbles.length + worst) / 2;
+    return (s / bubbles.length + worst) / 2;
   }
 
   // Coarse search per row, keeping its best few places.
   const rx = 4.0, ry = 8.0, step = 0.5;
   final nx = (2 * rx / step).round() + 1, ny = (2 * ry / step).round() + 1;
   final peaks = <List<(double, double, double)>>[];
-  for (final q in qs) {
+  for (var qi = 0; qi < n; qi++) {
     final map = Float64List(nx * ny);
     for (var j = 0; j < ny; j++) {
       for (var i = 0; i < nx; i++) {
-        map[j * nx + i] = fit(q, -rx + i * step, -ry + j * step);
+        map[j * nx + i] = fit(qi, -rx + i * step, -ry + j * step);
       }
     }
     final list = <(double, double, double)>[];
@@ -316,7 +465,7 @@ List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, dou
   }
 
   for (var i = 0; i < n; i++) {
-    if (peaks[i].isNotEmpty) pick(i, 0, 0, 0.001);
+    if (peaks[i].isNotEmpty) pick(i, 0, 0, 0.0001);
   }
   for (var round = 0; round < 4; round++) {
     final px = List<double>.filled(n, 0), py = List<double>.filled(n, 0);
@@ -336,7 +485,7 @@ List<QuestionReading> readPaperBubbles(GrayImage warped, PaperLayout layout, dou
     var best = -1e9, bx = ox[i], by = oy[i];
     for (var dy = -0.5; dy <= 0.5 + 1e-9; dy += 0.125) {
       for (var dx = -0.5; dx <= 0.5 + 1e-9; dx += 0.125) {
-        final v = fit(qs[i], ox[i] + dx, oy[i] + dy);
+        final v = fit(i, ox[i] + dx, oy[i] + dy);
         if (v > best) {
           best = v;
           bx = ox[i] + dx;
@@ -538,14 +687,23 @@ List<QuestionReading> _readByMask(
         }
       }
     }
-    var free = 0, pen = 0;
+    var free = 0, pen = 0, clearFree = 0, clearPen = 0;
     for (var p = 0; p < n * n; p++) {
       if (kind[p] == 0) continue;
       free++;
       pen += keep[p];
+      if (kind[p] == 2) {
+        clearFree++;
+        clearPen += keep[p];
+      }
     }
     if (free < 4) return 0;
-    final share = pen / free;
+    var share = pen / free;
+    // On a small or blurred photo the print's blur hides a wide band beside
+    // it, where even a full fill can stay too light to count: a fill then
+    // shows as nearly all of the paper clear of that band covered.
+    final blurred = share < MaskReadOptions.filled && clearFree >= 12 && clearPen >= MaskReadOptions.clear * clearFree;
+    if (blurred) share = MaskReadOptions.filled;
     if (share < MaskReadOptions.filled) return share;
     // A full fill covers every side; a half fill leaves one side bare even
     // where a big letter hides most of that side. Each half of the circle,
@@ -556,6 +714,8 @@ List<QuestionReading> _readByMask(
       var f = 0, c = 0;
       for (var p = 0; p < n * n; p++) {
         if (kind[p] == 0 || (p % n - c0) * ux + (p ~/ n - c0) * uy <= 0) continue;
+        // there, beside print, a bare sample says nothing: the blur hides pen
+        if (blurred && kind[p] == 1 && inked[p] == 0) continue;
         f++;
         c += keep[p];
       }
@@ -603,8 +763,57 @@ List<QuestionReading> _readByMask(
     return (bx, by);
   }
 
+  // A circle that never came out on the paper: there is nothing to settle
+  // on, and pupils fill a blank spot next to the option's text, a mm or two
+  // from where the circle would have been (the fill may touch that text).
+  // Take the spot nearby that a round fill covers best, when it is nearer to
+  // this circle than to the question's others.
+  (double, double) blob(int i, int j) {
+    final b = qs[i].bubbles[j];
+    final dx0 = ox[i], dy0 = oy[i];
+    final r = 0.75 * math.min(b.rect.w, b.rect.h) / 2;
+    const wx = 3.0, wy = 2.5;
+    final nx = ((2 * wx + 2 * r) / st).floor() + 1, ny = ((2 * wy + 2 * r) / st).floor() + 1;
+    final x0 = b.rect.cx + dx0 - wx - r, y0 = b.rect.cy + dy0 - wy - r;
+    // dark samples, and their running sums for quick box counts
+    final sum = Int32List((nx + 1) * (ny + 1));
+    for (var y = 0; y < ny; y++) {
+      var row = 0;
+      for (var x = 0; x < nx; x++) {
+        if (at(x0 + x * st, y0 + y * st) > 0.5 * black) row++;
+        sum[(y + 1) * (nx + 1) + x + 1] = sum[y * (nx + 1) + x + 1] + row;
+      }
+    }
+    // the square inside the fill's disc: a fill covers it nearly all
+    final k = (r * 0.7 / st).round();
+    var best = 0.7, bx = dx0, by = dy0;
+    final rr = (r / st).ceil();
+    for (var y = rr; y < ny - rr; y++) {
+      for (var x = rr; x < nx - rr; x++) {
+        final a = (y - k) * (nx + 1) + x - k, c = (y + k + 1) * (nx + 1) + x + k + 1;
+        final n = (2 * k + 1) * (2 * k + 1);
+        final dark = sum[c] - sum[(y - k) * (nx + 1) + x + k + 1] - sum[(y + k + 1) * (nx + 1) + x - k] + sum[a];
+        final cover = dark / n;
+        if (cover <= best) continue;
+        final cx = x0 + x * st, cy = y0 + y * st;
+        double dist(PaperBubble o) => math.sqrt(math.pow(cx - o.rect.cx - dx0, 2) + math.pow(cy - o.rect.cy - dy0, 2));
+        final own = dist(b);
+        if (own > 2.5 || qs[i].bubbles.any((o) => !identical(o, b) && dist(o) <= own)) continue;
+        // a fill is round: paper (or only thin print) a fill's width away on two sides
+        best = cover;
+        bx = cx - b.rect.cx;
+        by = cy - b.rect.cy;
+      }
+    }
+    return (bx, by);
+  }
+
   final shifts = [
-    for (var i = 0; i < qs.length; i++) [for (final b in qs[i].bubbles) settle(b, ox[i], oy[i])],
+    for (var i = 0; i < qs.length; i++)
+      [
+        for (var j = 0; j < qs[i].bubbles.length; j++)
+          qs[i].bubbles[j].ringPrinted ? settle(qs[i].bubbles[j], ox[i], oy[i]) : blob(i, j),
+      ],
   ];
   // How dark this pen came out: the darkest circle of each question (its
   // fill, where answered), away from print. A light blue pen must still count.
@@ -627,8 +836,11 @@ List<QuestionReading> _readByMask(
     }
     penDark.add(most);
   }
-  penDark.sort();
-  final pen = math.min(black, penDark.isEmpty ? black : penDark[penDark.length * 3 ~/ 4]);
+  // Only answered questions say how dark the pen is: on a paper with few
+  // answers most questions' darkest circle is bare paper, and taking those
+  // as the pen once turned every answer blank.
+  final inked = penDark.where((v) => v > math.max(0.12, 0.2 * black)).toList()..sort();
+  final pen = math.min(black, inked.isEmpty ? black : inked[inked.length * 3 ~/ 4]);
   if (pen < 0.7 * black) {
     // a pen lighter than print: lower the bars, and leave out what lies so
     // close to print that even its fill would not show
@@ -656,6 +868,9 @@ class MaskReadOptions {
 
   /// Least share of each half of the circle that a full fill covers.
   static const side = 0.18;
+
+  /// Share of the inside clear of print blur that a full fill covers.
+  static const clear = 0.85;
 }
 
 QuestionReading classifyMaskedQuestion(int index, List<double> score, PaperReadOptions _) {
