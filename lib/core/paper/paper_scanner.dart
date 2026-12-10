@@ -267,7 +267,7 @@ PaperReading scanPaper(
 
   final initial = strip;
   final firstFit = initial == null || layoutFor(initial.$1) == null ? 0.0 : fitOf(initial);
-  if (strip == null || (layoutFor(strip!.$1) != null && firstFit < _goodFit)) {
+  if (strip == null || (layoutFor(strip.$1) != null && firstFit < _goodFit)) {
     var best = firstFit;
     void consider((StripCode, List<Pt>)? s) {
       if (s == null) return;
