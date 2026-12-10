@@ -267,6 +267,20 @@ void main() {
       }
     });
 
+    test('only a few questions answered: the fills still count', () {
+      // most questions blank: their darkest circle is bare paper, which must
+      // not be taken for the pen (it once turned every answer blank)
+      final few = [for (var i = 0; i < answers.length; i++) i % 5 == 0 ? answers[i] : -1];
+      for (final dark in [0.85, 0.42]) {
+        final (im, layout) = page(few, bulge, masks: true, penDark: dark);
+        final q = readPaperBubbles(im, layout, px, sourcePxPerMm: px);
+        for (var i = 0; i < few.length; i++) {
+          expect(q[i].value, few[i] < 0 ? null : few[i], reason: 'pen $dark q${i + 1}: ${q[i].score}');
+          expect(q[i].status, few[i] < 0 ? GroupStatus.blank : GroupStatus.ok, reason: 'pen $dark q${i + 1}: ${q[i].score}');
+        }
+      }
+    });
+
     test('a fill with a slash beside it is cancelled', () {
       final (im, layout) = page(answers, bulge, masks: true, slashBeside: {0, 7, 15, 26});
       final q = readPaperBubbles(im, layout, px, sourcePxPerMm: px);

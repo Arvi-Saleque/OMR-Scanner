@@ -836,8 +836,11 @@ List<QuestionReading> _readByMask(
     }
     penDark.add(most);
   }
-  penDark.sort();
-  final pen = math.min(black, penDark.isEmpty ? black : penDark[penDark.length * 3 ~/ 4]);
+  // Only answered questions say how dark the pen is: on a paper with few
+  // answers most questions' darkest circle is bare paper, and taking those
+  // as the pen once turned every answer blank.
+  final inked = penDark.where((v) => v > math.max(0.12, 0.2 * black)).toList()..sort();
+  final pen = math.min(black, inked.isEmpty ? black : inked[inked.length * 3 ~/ 4]);
   if (pen < 0.7 * black) {
     // a pen lighter than print: lower the bars, and leave out what lies so
     // close to print that even its fill would not show
