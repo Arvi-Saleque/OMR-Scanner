@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'services/app_state.dart';
 import 'services/online_state.dart';
+import 'services/site_state.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/text_rasterizer.dart';
 
@@ -11,6 +12,7 @@ Future<void> main() async {
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await AppState.instance.load();
   await OnlineState.instance.load();
+  await SiteState.instance.load();
   runApp(const OmrApp());
 }
 
