@@ -4,23 +4,26 @@ import '../../app_build.dart';
 import '../../core/sheet_config.dart';
 import '../../services/app_state.dart';
 import '../../services/online_state.dart';
+import '../../services/site_state.dart';
 import 'exam_form_screen.dart';
 import 'exam_screen.dart';
 import 'online_exams_view.dart';
+import 'site_view.dart';
 
-/// Two modes: question papers made on the Effy Tech website (online, the
-/// student marks on the question paper), and the app's own OMR sheets
-/// (offline, as before).
+/// Three modes: question papers made on the Effy Tech website (online, the
+/// student marks on the question paper), the app's own OMR sheets (offline,
+/// as before), and OMR sheets printed by the Shifat's Tale website (results
+/// go back to that website).
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-        length: 2,
+        length: 3,
         child: Builder(builder: (context) {
           final tabs = DefaultTabController.of(context);
           return ListenableBuilder(
-            listenable: Listenable.merge([tabs, OnlineState.instance]),
+            listenable: Listenable.merge([tabs, OnlineState.instance, SiteState.instance]),
             builder: (context, _) => Scaffold(
               appBar: AppBar(
                 title: const Column(
@@ -37,8 +40,22 @@ class HomeScreen extends StatelessWidget {
                       onSelected: (_) => _signOut(context),
                       itemBuilder: (_) => const [PopupMenuItem(value: 'logout', child: Text('লগআউট'))],
                     ),
+                  if (tabs.index == 2 && SiteState.instance.paired)
+                    PopupMenuButton<String>(
+                      onSelected: (v) => v == 'pair'
+                          ? Navigator.push(context, MaterialPageRoute(builder: (_) => const SitePairScreen()))
+                          : _unpair(context),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'pair', child: Text('আবার জোড়া লাগান')),
+                        PopupMenuItem(value: 'unpair', child: Text('জোড়া খুলে ফেলুন')),
+                      ],
+                    ),
                 ],
-                bottom: const TabBar(tabs: [Tab(text: 'প্রশ্নপত্র (অনলাইন)'), Tab(text: 'OMR শিট')]),
+                bottom: const TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: [Tab(text: 'প্রশ্নপত্র (অনলাইন)'), Tab(text: 'OMR শিট'), Tab(text: "Shifat's Tale")],
+                ),
               ),
               floatingActionButton: tabs.index == 1
                   ? FloatingActionButton.extended(
@@ -48,7 +65,7 @@ class HomeScreen extends StatelessWidget {
                       label: const Text('নতুন পরীক্ষা'),
                     )
                   : null,
-              body: const TabBarView(children: [OnlineExamsView(), _SheetExams()]),
+              body: const TabBarView(children: [OnlineExamsView(), _SheetExams(), SiteView()]),
             ),
           );
         }),
@@ -70,6 +87,24 @@ class HomeScreen extends StatelessWidget {
       ),
     );
     if (ok == true) await OnlineState.instance.signOut();
+  }
+
+  Future<void> _unpair(BuildContext context) async {
+    final pending = SiteState.instance.pendingCount;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('জোড়া খুলে ফেলবেন?'),
+        content: Text(pending > 0
+            ? '${toBanglaNumber(pending)}টা খাতা এখনো ওয়েবসাইটে যায়নি। জোড়া খুললে এগুলো এই ফোন থেকে মুছে যাবে।'
+            : 'ওয়েবসাইটের পরীক্ষাগুলো এই ফোন থেকে সরে যাবে। নতুন কোড দিয়ে আবার জোড়া লাগানো যাবে।'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('না')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('জোড়া খুলুন')),
+        ],
+      ),
+    );
+    if (ok == true) SiteState.instance.unpair();
   }
 }
 

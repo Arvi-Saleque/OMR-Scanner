@@ -15,7 +15,22 @@ import '../../services/scan_service.dart';
 class ReviewScreen extends StatefulWidget {
   final Exam exam;
   final SheetReading reading;
-  const ReviewScreen({super.key, required this.exam, required this.reading});
+
+  /// Saves the result somewhere other than this phone's own exams (the
+  /// website, say). Returns a message to show, or null.
+  final String? Function(ScanRecord record)? onSave;
+
+  /// Score line for the chosen set and answers, when [onSave] marks
+  /// differently from [Exam]'s keys. Null when there is no key yet.
+  final String? Function(int? setIndex, List<int?> answers)? scoreText;
+
+  const ReviewScreen({
+    super.key,
+    required this.exam,
+    required this.reading,
+    this.onSave,
+    this.scoreText,
+  });
   @override
   State<ReviewScreen> createState() => _ReviewScreenState();
 }
@@ -104,6 +119,17 @@ class _ReviewScreenState extends State<ReviewScreen> {
     return grade(widget.reading, key, overrides: _overrides);
   }
 
+  /// Final answer per question after the teacher's decisions.
+  List<int?> _answers() => <int?>[
+        for (final g in widget.reading.of(FieldKind.question))
+          if (_overrides.containsKey(g.group.index))
+            _overrides[g.group.index] ?? invalidAnswer
+          else if (g.value != null)
+            g.value
+          else
+            g.status == GroupStatus.blank ? null : invalidAnswer,
+      ];
+
   void _save() {
     final roll = _roll.text.trim();
     if (roll.isEmpty || roll.length != widget.exam.config.rollDigits) {
@@ -114,25 +140,21 @@ class _ReviewScreenState extends State<ReviewScreen> {
       _toast('সেট কোড বেছে নিন');
       return;
     }
-    final answers = <int?>[
-      for (final g in widget.reading.of(FieldKind.question))
-        if (_overrides.containsKey(g.group.index))
-          _overrides[g.group.index] ?? invalidAnswer
-        else if (g.value != null)
-          g.value
-        else
-          g.status == GroupStatus.blank ? null : invalidAnswer,
-    ];
-    final replaced = AppState.instance.saveResult(
-      widget.exam,
-      ScanRecord(
-        roll: roll,
-        subjectCode: _subjectCode.text.trim(),
-        setIndex: _set,
-        answers: answers,
-        reviewedCount: _flagged.length + (_rollUnclear ? 1 : 0),
-      ),
+    final record = ScanRecord(
+      roll: roll,
+      subjectCode: _subjectCode.text.trim(),
+      setIndex: _set,
+      answers: _answers(),
+      reviewedCount: _flagged.length + (_rollUnclear ? 1 : 0),
     );
+    final onSave = widget.onSave;
+    if (onSave != null) {
+      final message = onSave(record);
+      if (message != null) _toast(message);
+      Navigator.pop(context, true);
+      return;
+    }
+    final replaced = AppState.instance.saveResult(widget.exam, record);
     if (replaced) _toast('রোল $roll এর আগের ফলাফল বদলে দেওয়া হলো');
     Navigator.pop(context, true);
   }
@@ -143,7 +165,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
   @override
   Widget build(BuildContext context) {
     final cfg = widget.exam.config;
-    final g = _grade();
+    final scoreText = widget.scoreText;
+    final g = scoreText == null ? _grade() : null;
+    final String scoreLine;
+    if (scoreText != null) {
+      scoreLine = scoreText(_set, _answers()) ?? 'এই সেটের সঠিক উত্তর এখনো দেওয়া হয়নি, তাই নম্বর হিসাব হয়নি।';
+    } else if (g == null) {
+      scoreLine = 'এই সেটের সঠিক উত্তর এখনো দেওয়া হয়নি, তাই নম্বর হিসাব হয়নি।';
+    } else {
+      scoreLine = 'নম্বর: ${_fmt(g.score)} / ${_fmt(g.maxScore)}   '
+          '(সঠিক ${toBanglaNumber(g.count(AnswerOutcome.correct))}, '
+          'ভুল ${toBanglaNumber(g.count(AnswerOutcome.wrong))})';
+    }
     final pending = _flagged.where((f) => !_overrides.containsKey(f.group.index)).length;
     return Scaffold(
       appBar: AppBar(title: const Text('যাচাই করুন')),
@@ -225,11 +258,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Text(
-                      g == null
-                          ? 'এই সেটের সঠিক উত্তর এখনো দেওয়া হয়নি, তাই নম্বর হিসাব হয়নি।'
-                          : 'নম্বর: ${_fmt(g.score)} / ${_fmt(g.maxScore)}   '
-                              '(সঠিক ${toBanglaNumber(g.count(AnswerOutcome.correct))}, '
-                              'ভুল ${toBanglaNumber(g.count(AnswerOutcome.wrong))})',
+                      scoreLine,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),

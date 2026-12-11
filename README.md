@@ -61,3 +61,10 @@ python3 -I tool/synth/gen_paper_photos.py page.jpg sets.json SET CODE /path/to/m
 PAPER_PHOTOS=/tmp/pp flutter test test/paper_scanner_test.dart test/paper_review_screen_test.dart
 ```
 (page.jpg = ওয়েবসাইটের বানানো পাতা, sets.json = ওয়েবসাইটের সেভ করা সেট)
+
+## Phase 5: Shifat's Tale ওয়েবসাইটের সাথে OMR শিট
+শিক্ষক Shifat's Tale ওয়েবসাইটে পরীক্ষার "OMR sheet" পাতায় প্রশ্ন সংখ্যা, সেট, সঠিক উত্তর, নম্বর আর রোলের অঙ্ক (৩, ৪ বা ৫) দেন, সেখান থেকেই শিট প্রিন্ট হয়। অ্যাপের "Shifat's Tale" ট্যাবে ফোনটা একবার জোড়া লাগাতে হয় (ওয়েবসাইট → OMR Scanner → Pair a phone এর কোড)। তারপর পরীক্ষা বেছে খাতা স্ক্যান করলে রোল মিলিয়ে নম্বর ওয়েবসাইটের রেজাল্টে চলে যায়; রোল না মিললে ওয়েবসাইটে ছাত্র বেছে দিতে হয়।
+- অ্যাপ ওয়েবসাইটের ডাটাবেসে সরাসরি যায় না, শুধু `/api/omr/v1` (pair, exams, scans) ডাকে, জোড়া লাগানোর সময় পাওয়া device token দিয়ে। Token শুধু এই ফোনের ফাইলে থাকে; ওয়েবসাইটে ফোন সরিয়ে দিলে আর কাজ করে না।
+- `lib/models/site_exam.dart`: ওয়েবসাইটের পরীক্ষা → `SheetConfig` (বিষয় কোড নেই, এক সেট হলে সেট কোডও নেই), ওয়েবসাইটের মতোই নম্বর হিসাব
+- `lib/services/site_state.dart`: জোড়া লাগানো, পরীক্ষা নামানো (অফলাইনেও স্ক্যান), খাতা পাঠানো। প্রতিটা খাতার নিজের id থাকে, তাই আবার পাঠালেও দুবার গোনা হয় না; নেট না থাকলে এক মিনিট পর পর আবার চেষ্টা
+- শিটের মাপ ওয়েবসাইটের `src/lib/omr/sheet-layout.ts` এ এই অ্যাপের `sheet_layout.dart` এর হুবহু অনুবাদ। `sheet_layout.dart` বদলালে `SheetConfig.layoutVersion` আর ওয়েবসাইটের ফাইল দুটোই বদলাতে হবে।
