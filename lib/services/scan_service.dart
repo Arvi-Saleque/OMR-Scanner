@@ -12,6 +12,7 @@ import '../core/scan/marker_detector.dart';
 import '../core/scan/omr_scanner.dart';
 import '../core/sheet_config.dart';
 import '../core/sheet_layout.dart';
+import '../core/sticker/sticker_scanner.dart';
 import '../models/online_exam.dart';
 
 /// Decodes a captured photo and reads it, off the UI thread.
@@ -51,6 +52,10 @@ Future<PaperReading> scanPaperPhoto(Uint8List jpeg, OnlineExam exam, DigitModel 
         digits: digits,
       ));
 }
+
+/// Reads a photographed handwritten roll/marks sticker, off the UI thread.
+Future<StickerReading> scanStickerPhoto(Uint8List jpeg, DigitModel digits) =>
+    Isolate.run(() => scanSticker(_decodePhoto(jpeg), digits));
 
 /// Grayscale view of a live camera frame (Android YUV or iOS BGRA).
 GrayImage? frameToGray(CameraImage frame) {

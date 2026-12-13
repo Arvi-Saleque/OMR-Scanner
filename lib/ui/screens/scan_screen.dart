@@ -21,7 +21,15 @@ class ScanScreen extends StatefulWidget {
   /// when a result was saved. Throws [ScanException] to show a message.
   final Future<bool?> Function(BuildContext context, Uint8List jpeg)? onPhoto;
 
-  const ScanScreen({super.key, this.exam, this.onPhoto}) : assert(exam != null || onPhoto != null);
+  /// What to tell the teacher while no corners are found (default: the
+  /// whole answer sheet).
+  final String? hint;
+
+  /// Screen title (default: স্ক্যান).
+  final String? title;
+
+  const ScanScreen({super.key, this.exam, this.onPhoto, this.hint, this.title})
+      : assert(exam != null || onPhoto != null);
   @override
   State<ScanScreen> createState() => _ScanScreenState();
 }
@@ -199,7 +207,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: Text('স্ক্যান${_scanned > 0 ? ' ($_scanned)' : ''}'),
+        title: Text('${widget.title ?? 'স্ক্যান'}${_scanned > 0 ? ' ($_scanned)' : ''}'),
         actions: [
           IconButton(
             tooltip: 'অটো ছবি',
@@ -243,7 +251,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                                 ? 'খাতা পড়া হচ্ছে...'
                                 : found
                                     ? 'ঠিক আছে, ফোন স্থির রাখুন'
-                                    : 'পুরো খাতা ফ্রেমে আনুন, চার কোণার কালো চিহ্ন যেন দেখা যায়',
+                                    : widget.hint ?? 'পুরো খাতা ফ্রেমে আনুন, চার কোণার কালো চিহ্ন যেন দেখা যায়',
                             textAlign: TextAlign.center,
                             style: const TextStyle(color: Colors.white),
                           ),
