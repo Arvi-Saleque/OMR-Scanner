@@ -2,8 +2,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/sheet_config.dart';
+import '../../models/site_cq_exam.dart';
 import '../../models/site_exam.dart';
 import '../../services/site_state.dart';
+import 'site_cq_exam_screen.dart';
 import 'site_exam_screen.dart';
 
 /// Home tab for exams set up for OMR on the Shifat's Tale website.
@@ -60,10 +62,18 @@ class SiteView extends StatelessWidget {
                 ),
               ),
               const Divider(height: 1),
-              if (state.exams.isEmpty)
+              if (state.exams.isEmpty && state.cqExams.isEmpty)
                 const _Message('কোনো পরীক্ষা নেই। ওয়েবসাইটে পরীক্ষার "OMR sheet" পাতায় প্রশ্ন সংখ্যা আর উত্তর '
                     'দিয়ে সেভ করুন, তারপর এখানে টেনে হালনাগাদ করুন।'),
               for (final e in state.exams) _ExamTile(e),
+              if (state.cqExams.isNotEmpty) ...[
+                const Divider(height: 24),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text('CQ খাতা (রোল আর নম্বর)', style: Theme.of(context).textTheme.titleMedium),
+                ),
+                for (final e in state.cqExams) _CqExamTile(e),
+              ],
             ],
           ),
         );
@@ -92,6 +102,29 @@ class _ExamTile extends StatelessWidget {
       ].join(' • ')),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SiteExamScreen(examId: exam.id))),
+    );
+  }
+}
+
+class _CqExamTile extends StatelessWidget {
+  final SiteCqExam exam;
+  const _CqExamTile(this.exam);
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = SiteState.instance.cqScansOf(exam).length;
+    return ListTile(
+      leading: const Icon(Icons.edit_note_outlined),
+      title: Text(exam.name),
+      subtitle: Text([
+        if (exam.batchName.isNotEmpty) exam.batchName,
+        if (exam.subject != null && exam.subject!.isNotEmpty) exam.subject!,
+        'CQ পূর্ণমান ${formatMarks(exam.cqFullMarks)}',
+        if (mine > 0) 'এই ফোনে ${toBanglaNumber(mine)}টা স্ক্যান',
+        if (!exam.scanningOpen) 'স্ক্যান বন্ধ',
+      ].join(' • ')),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SiteCqExamScreen(examId: exam.id))),
     );
   }
 }

@@ -73,9 +73,10 @@ class StickerResult {
 
 /// Checks a sticker's boxes. [fullMarks] (when known) holds back marks above
 /// it; [takenRolls] are rolls already saved for this exam (normalised), so a
-/// second scan of the same roll is pointed out.
+/// second scan of the same roll is pointed out; [maxRollDigits] (a website
+/// exam's roll length) holds back a longer roll.
 StickerResult checkSticker(List<StickerCell> roll, List<StickerCell> marks,
-    {int? fullMarks, Set<String> takenRolls = const {}, bool allowDuplicate = false}) {
+    {num? fullMarks, Set<String> takenRolls = const {}, bool allowDuplicate = false, int? maxRollDigits}) {
   final problems = <String>[];
   final r = readField(roll), m = readField(marks);
   switch (r.problem) {
@@ -99,10 +100,15 @@ StickerResult checkSticker(List<StickerCell> roll, List<StickerCell> marks,
   final rollText = r.ok ? normalizeRoll(r.digits) : null;
   final marksValue = m.ok ? int.parse(m.digits) : null;
   if (marksValue != null && fullMarks != null && marksValue > fullMarks) {
-    problems.add('নম্বর $marksValue, কিন্তু পূর্ণমান $fullMarks। ঘরগুলো দেখে ঠিক করুন।');
+    problems.add('নম্বর $marksValue, কিন্তু পূর্ণমান ${_num(fullMarks)}। ঘরগুলো দেখে ঠিক করুন।');
+  }
+  if (rollText != null && maxRollDigits != null && rollText.length > maxRollDigits) {
+    problems.add('রোল $rollText, কিন্তু এই পরীক্ষায় রোল $maxRollDigits অঙ্কের। ঘরগুলো দেখে ঠিক করুন।');
   }
   if (rollText != null && !allowDuplicate && takenRolls.contains(rollText)) {
     problems.add('রোল $rollText আগেই স্ক্যান হয়েছে।');
   }
   return StickerResult(rollText, marksValue, problems);
 }
+
+String _num(num n) => n == n.roundToDouble() ? n.round().toString() : n.toString();
