@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import '../paper/code_strip.dart';
 import '../paper/digit_reader.dart';
-import '../paper/paper_scanner.dart' show readStripBits;
+import '../scan/coded_corners.dart';
 import '../scan/gray_image.dart';
 import '../scan/homography.dart';
 import '../scan/marker_detector.dart';
@@ -53,6 +53,11 @@ StickerReading scanSticker(GrayImage photo, DigitModel model) {
         : 'স্টিকারের চার কোণার কালো চিহ্ন পাওয়া যায়নি। স্টিকারটা ফ্রেমের প্রায় পুরো চওড়া জুড়ে রাখুন।');
   }
   final (code, pts) = found;
+  return readSticker(photo, code, pts, model);
+}
+
+/// Reads a sticker already found at [pts] (its corner centres, top-left first).
+StickerReading readSticker(GrayImage photo, StripCode code, List<Pt> pts, DigitModel model) {
   final h = Homography.fromPoints(StickerLayout.markers, pts);
   final rollImages = [for (final r in StickerLayout.roll) stickerBoxImage(photo, h, r)];
   final marksImages = [for (final r in StickerLayout.marks) stickerBoxImage(photo, h, r)];
@@ -70,30 +75,8 @@ StickerReading scanSticker(GrayImage photo, DigitModel model) {
 
 /// The sticker's code and its corner centres in the photo (top-left first,
 /// as printed), or null when no sticker is found.
-(StripCode, List<Pt>)? findStickerCorners(GrayImage photo) {
-  (StripCode, List<Pt>)? tryQuad(List<Pt> found) {
-    for (var rot = 0; rot < 4; rot++) {
-      final pts = [for (var i = 0; i < 4; i++) found[(i + rot) % 4]];
-      final h = Homography.fromPoints(StickerLayout.markers, pts);
-      final code = decodeStrip(readStripBits(photo, h, StickerLayout.strip));
-      if (code != null) return (code, pts);
-    }
-    return null;
-  }
-
-  final first = detectMarkers(photo);
-  if (first != null) {
-    final r = tryQuad(first);
-    if (r != null) return r;
-  }
-  // Something else in the photo shows dark squares too (another sticker, a
-  // question paper's corners): try every four of them.
-  for (final quad in markerQuads(photo).take(60)) {
-    final r = tryQuad(quad);
-    if (r != null) return r;
-  }
-  return null;
-}
+(StripCode, List<Pt>)? findStickerCorners(GrayImage photo) =>
+    findCodedCorners(photo, StickerLayout.markers, StickerLayout.strip);
 
 /// One box from the photo, grown by [StickerLayout.readGrow] all round.
 GrayImage stickerBoxImage(GrayImage photo, Homography h, RectMm box,

@@ -37,7 +37,7 @@ class HandExamScreen extends StatelessWidget {
             final reading = await scanStickerPhoto(jpeg, model);
             if (!ctx.mounted) return false;
             return Navigator.push<bool>(
-                ctx, MaterialPageRoute(builder: (_) => StickerReviewScreen(exam: exam, reading: reading)));
+                ctx, MaterialPageRoute(builder: (_) => StickerReviewScreen.forHand(exam, reading)));
           },
         ),
       ),

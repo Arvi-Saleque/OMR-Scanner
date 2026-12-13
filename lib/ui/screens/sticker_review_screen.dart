@@ -10,6 +10,7 @@ import '../../services/hand_state.dart';
 import '../../services/scan_service.dart';
 import '../theme/app_tokens.dart';
 import '../theme/status_colors.dart';
+import '../widgets/digit_pad.dart';
 import '../widgets/kit.dart';
 
 /// Shows what was read from a sticker, box by box next to the photo of each
@@ -18,9 +19,44 @@ import '../widgets/kit.dart';
 ///
 /// Returns true (to the camera) when a record was saved.
 class StickerReviewScreen extends StatefulWidget {
-  final HandExam exam;
   final StickerReading reading;
-  const StickerReviewScreen({super.key, required this.exam, required this.reading});
+
+  /// Marks above this are held back (null: not known).
+  final num? fullMarks;
+
+  /// Rolls already scanned for this exam (normalised).
+  final Set<String> takenRolls;
+
+  /// A website exam's roll length: a longer roll is held back.
+  final int? maxRollDigits;
+
+  /// Words on the button that keeps a second scan of a roll anyway.
+  final String replaceLabel;
+
+  /// Keeps the result; returns the line to show once it is kept.
+  final Future<String> Function(StickerResult result, int editedCells, bool replace) onSave;
+
+  const StickerReviewScreen({
+    super.key,
+    required this.reading,
+    required this.onSave,
+    this.fullMarks,
+    this.takenRolls = const {},
+    this.maxRollDigits,
+    this.replaceLabel = 'আগেরটা মুছে এটা রাখুন',
+  });
+
+  /// For a handwritten-marks exam kept on this phone (Excel mode).
+  factory StickerReviewScreen.forHand(HandExam exam, StickerReading reading) => StickerReviewScreen(
+        reading: reading,
+        fullMarks: exam.fullMarks,
+        takenRolls: exam.rolls,
+        onSave: (r, edited, replace) async {
+          await HandState.instance.saveRecord(exam,
+              roll: r.roll!, marks: r.marks!, editedCells: edited, sticker: reading.sticker, replace: replace);
+          return 'রোল ${r.roll}: ${r.marks} নম্বর রাখা হলো';
+        },
+      );
 
   @override
   State<StickerReviewScreen> createState() => _StickerReviewScreenState();
@@ -34,17 +70,20 @@ class _StickerReviewScreenState extends State<StickerReviewScreen> {
   bool _saving = false;
 
   StickerResult get _result => checkSticker(_roll, _marks,
-      fullMarks: widget.exam.fullMarks, takenRolls: widget.exam.rolls, allowDuplicate: _replace);
+      fullMarks: widget.fullMarks,
+      takenRolls: widget.takenRolls,
+      allowDuplicate: _replace,
+      maxRollDigits: widget.maxRollDigits);
 
   bool get _duplicate {
     final roll = checkSticker(_roll, _marks, allowDuplicate: true).roll;
-    return roll != null && widget.exam.rolls.contains(roll);
+    return roll != null && widget.takenRolls.contains(roll);
   }
 
   Future<void> _edit(List<StickerCell> cells, int i, ui.Image? picture, String label) async {
-    final picked = await showModalBottomSheet<_Pick>(
+    final picked = await showModalBottomSheet<DigitPick>(
       context: context,
-      builder: (_) => _DigitPad(picture: picture, label: label, current: cells[i].digit),
+      builder: (_) => DigitPad(picture: picture, label: label, current: cells[i].digit),
     );
     if (picked == null) return;
     setState(() => cells[i] = cells[i].setByTeacher(picked.digit));
@@ -55,10 +94,9 @@ class _StickerReviewScreenState extends State<StickerReviewScreen> {
     if (!r.ok || _saving) return;
     setState(() => _saving = true);
     final edited = [..._roll, ..._marks].where((c) => c.edited).length;
-    await HandState.instance.saveRecord(widget.exam,
-        roll: r.roll!, marks: r.marks!, editedCells: edited, sticker: widget.reading.sticker, replace: _replace);
+    final line = await widget.onSave(r, edited, _replace);
     if (!mounted) return;
-    showSnack(context, 'রোল ${r.roll}: ${r.marks} নম্বর রাখা হলো', success: true);
+    showSnack(context, line, success: true);
     Navigator.pop(context, true);
   }
 
@@ -148,7 +186,7 @@ class _StickerReviewScreenState extends State<StickerReviewScreen> {
                           alignment: AlignmentDirectional.centerStart,
                           child: TextButton(
                             onPressed: () => setState(() => _replace = true),
-                            child: const Text('আগেরটা মুছে এটা রাখুন'),
+                            child: Text(widget.replaceLabel),
                           ),
                         ),
                     ],
@@ -302,59 +340,3 @@ class _BoxTile extends StatelessWidget {
   }
 }
 
-class _Pick {
-  final int? digit;
-  const _Pick(this.digit);
-}
-
-/// 0-9 and "empty", with the box's photo large on top.
-class _DigitPad extends StatelessWidget {
-  final ui.Image? picture;
-  final String label;
-  final int? current;
-  const _DigitPad({required this.picture, required this.label, required this.current});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
-    Widget key(String text, _Pick pick, {bool selected = false}) => SizedBox(
-          height: 56,
-          child: selected
-              ? FilledButton(onPressed: () => Navigator.pop(context, pick), child: Text(text, style: t.titleLarge?.copyWith(color: scheme.onPrimary)))
-              : OutlinedButton(onPressed: () => Navigator.pop(context, pick), child: Text(text, style: t.titleLarge)),
-        );
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(label, style: t.titleMedium),
-            const SizedBox(height: AppSpace.md),
-            if (picture != null)
-              Center(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  child: SizedBox(height: 120, child: RawImage(image: picture, fit: BoxFit.contain)),
-                ),
-              ),
-            const SizedBox(height: AppSpace.lg),
-            GridView.count(
-              crossAxisCount: 5,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: AppSpace.sm,
-              crossAxisSpacing: AppSpace.sm,
-              childAspectRatio: 1.3,
-              children: [for (var d = 0; d < 10; d++) key('$d', _Pick(d), selected: current == d)],
-            ),
-            const SizedBox(height: AppSpace.sm),
-            key('ঘর ফাঁকা', const _Pick(null), selected: current == null),
-          ],
-        ),
-      ),
-    );
-  }
-}

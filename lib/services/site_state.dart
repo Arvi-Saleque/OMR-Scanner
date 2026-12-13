@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../models/site_cq_exam.dart';
 import '../models/site_exam.dart';
 
 /// The API version of the website that this app understands.
@@ -26,6 +27,10 @@ class SiteState extends ChangeNotifier {
   String? _token;
   final List<SiteExam> exams = [];
   final List<SiteScan> scans = [];
+
+  /// Exams with CQ strips (empty on a website without them).
+  final List<SiteCqExam> cqExams = [];
+  final List<SiteCqScan> cqScans = [];
   DateTime? lastSync;
   bool syncing = false;
   String? syncError;
@@ -53,6 +58,15 @@ class SiteState extends ChangeNotifier {
           }
         }
         scans.addAll([for (final s in j['scans'] as List? ?? []) SiteScan.fromJson(s as Map<String, dynamic>)]);
+        for (final e in j['cqExams'] as List? ?? []) {
+          try {
+            cqExams.add(SiteCqExam.fromJson(e as Map<String, dynamic>));
+          } catch (err) {
+            debugPrint('skipping saved CQ exam: $err');
+          }
+        }
+        cqScans.addAll(
+            [for (final s in j['cqScans'] as List? ?? []) SiteCqScan.fromJson(s as Map<String, dynamic>)]);
       }
     } catch (e) {
       debugPrint('could not load site data: $e');
@@ -74,6 +88,8 @@ class SiteState extends ChangeNotifier {
       'lastSync': lastSync?.toIso8601String(),
       'exams': [for (final e in exams) e.toJson()],
       'scans': [for (final s in scans) s.toJson()],
+      'cqExams': [for (final e in cqExams) e.toJson()],
+      'cqScans': [for (final s in cqScans) s.toJson()],
     }));
     await tmp.rename(f.path);
   }
@@ -115,6 +131,8 @@ class SiteState extends ChangeNotifier {
       // another website: its exams and scans are not this one's
       exams.clear();
       scans.clear();
+      cqExams.clear();
+      cqScans.clear();
     }
     siteUrl = base;
     _token = token;
@@ -132,12 +150,22 @@ class SiteState extends ChangeNotifier {
     teacherName = null;
     exams.clear();
     scans.clear();
+    cqExams.clear();
+    cqScans.clear();
     lastSync = null;
     syncError = null;
     _changed();
   }
 
-  int get pendingCount => scans.where((s) => s.state == SiteScanState.pending).length;
+  int get pendingCount =>
+      scans.where((s) => s.state == SiteScanState.pending).length +
+      cqScans.where((s) => s.state == SiteScanState.pending).length;
+
+  List<SiteCqScan> cqScansOf(SiteCqExam e) => cqScans.where((s) => s.examId == e.id).toList()
+    ..sort((a, b) {
+      final x = int.tryParse(a.roll), y = int.tryParse(b.roll);
+      return x != null && y != null ? x.compareTo(y) : a.roll.compareTo(b.roll);
+    });
 
   List<SiteScan> scansOf(SiteExam e) => scans.where((s) => s.examId == e.id).toList()
     ..sort((a, b) {
@@ -171,6 +199,7 @@ class SiteState extends ChangeNotifier {
           ..clear()
           ..addAll(fresh);
         lastSync = DateTime.now();
+        await _refreshCq(base, token);
       }
     } on SiteException catch (e) {
       syncError = e.message;
@@ -179,6 +208,30 @@ class SiteState extends ChangeNotifier {
       _changed();
     }
     await uploadPending();
+  }
+
+  /// CQ exams; a website from before CQ strips answers 404, which is fine.
+  Future<void> _refreshCq(String base, String token) async {
+    final res = await _request('GET', base, '/api/omr/v1/cq-exams', token: token);
+    if (res.status == 404) {
+      cqExams.clear();
+      return;
+    }
+    if (res.status != 200) {
+      syncError = 'CQ পরীক্ষার তালিকা আনা যায়নি।';
+      return;
+    }
+    final fresh = <SiteCqExam>[];
+    for (final e in res.json['exams'] as List? ?? []) {
+      try {
+        fresh.add(SiteCqExam.fromJson(e as Map<String, dynamic>));
+      } catch (err) {
+        debugPrint('skipping CQ exam: $err');
+      }
+    }
+    cqExams
+      ..clear()
+      ..addAll(fresh);
   }
 
   static String newScanId() {
@@ -198,6 +251,18 @@ class SiteState extends ChangeNotifier {
     _changed();
   }
 
+  /// Keeps a scanned CQ script on the phone, then tries to send it.
+  void submitCq(SiteCqScan s) {
+    cqScans.insert(0, s);
+    _changed();
+    unawaited(uploadPending());
+  }
+
+  void deleteCqScan(SiteCqScan s) {
+    cqScans.remove(s);
+    _changed();
+  }
+
   bool _uploading = false;
 
   /// Sends every waiting scan, 50 at a time. A scan the website already has
@@ -208,40 +273,11 @@ class SiteState extends ChangeNotifier {
     _uploading = true;
     var offline = false;
     try {
-      while (true) {
-        final batch = scans.where((s) => s.state == SiteScanState.pending).take(50).toList();
-        if (batch.isEmpty) break;
-        final _Response res;
-        try {
-          res = await _request('POST', base, '/api/omr/v1/scans',
-              token: token, body: {'scans': [for (final s in batch) s.toApi()]});
-        } on SiteException {
-          offline = true;
-          break;
-        }
-        if (res.status == 401) {
-          syncError = 'ওয়েবসাইটে এই ফোনটা সরিয়ে দেওয়া হয়েছে। আবার জোড়া লাগান।';
-          break;
-        }
-        if (res.status != 200) {
-          offline = true;
-          break;
-        }
-        final byId = {for (final s in batch) s.clientScanId: s};
-        var progressed = false;
-        for (final o in res.json['results'] as List? ?? []) {
-          if (o is! Map<String, dynamic>) continue;
-          final s = byId[o['clientScanId']];
-          if (s == null) continue;
-          s.applyOutcome(o);
-          if (s.state != SiteScanState.pending) progressed = true;
-        }
-        _changed();
-        if (!progressed) {
-          // the website could not save any of them: try again later
-          offline = true;
-          break;
-        }
+      offline = !await _uploadAll<SiteScan>(base, token, '/api/omr/v1/scans', scans, (s) => s.state,
+          (s) => s.clientScanId, (s) => s.toApi(), (s, o) => s.applyOutcome(o));
+      if (!offline && syncError == null) {
+        offline = !await _uploadAll<SiteCqScan>(base, token, '/api/omr/v1/cq-scans', cqScans, (s) => s.state,
+            (s) => s.clientScanId, (s) => s.toApi(), (s, o) => s.applyOutcome(o));
       }
     } finally {
       _uploading = false;
@@ -253,9 +289,52 @@ class SiteState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// One kind of scan to one route; false when the website could not be
+  /// reached or saved nothing (try again later).
+  Future<bool> _uploadAll<T>(
+    String base,
+    String token,
+    String path,
+    List<T> all,
+    SiteScanState Function(T) stateOf,
+    String Function(T) idOf,
+    Map<String, dynamic> Function(T) toApi,
+    void Function(T, Map<String, dynamic>) apply,
+  ) async {
+    while (true) {
+      final batch = all.where((s) => stateOf(s) == SiteScanState.pending).take(50).toList();
+      if (batch.isEmpty) return true;
+      final _Response res;
+      try {
+        res = await _request('POST', base, path, token: token, body: {'scans': [for (final s in batch) toApi(s)]});
+      } on SiteException {
+        return false;
+      }
+      if (res.status == 401) {
+        syncError = 'ওয়েবসাইটে এই ফোনটা সরিয়ে দেওয়া হয়েছে। আবার জোড়া লাগান।';
+        return true;
+      }
+      if (res.status != 200) return false;
+      final byId = {for (final s in batch) idOf(s): s};
+      var progressed = false;
+      for (final o in res.json['results'] as List? ?? []) {
+        if (o is! Map<String, dynamic>) continue;
+        final s = byId[o['clientScanId']];
+        if (s == null) continue;
+        apply(s, o);
+        if (stateOf(s) != SiteScanState.pending) progressed = true;
+      }
+      _changed();
+      if (!progressed) return false;
+    }
+  }
+
   /// Sends refused scans again (after the teacher opened scanning, say).
   Future<void> retryRefused() async {
     for (final s in scans) {
+      if (s.state == SiteScanState.refused) s.state = SiteScanState.pending;
+    }
+    for (final s in cqScans) {
       if (s.state == SiteScanState.refused) s.state = SiteScanState.pending;
     }
     _changed();

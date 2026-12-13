@@ -6,6 +6,8 @@ import 'package:camera/camera.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:image/image.dart' as img;
 
+import '../core/cq/cq_photo.dart';
+import '../core/cq/cq_strip_layout.dart';
 import '../core/paper/digit_reader.dart';
 import '../core/paper/paper_scanner.dart';
 import '../core/scan/marker_detector.dart';
@@ -56,6 +58,11 @@ Future<PaperReading> scanPaperPhoto(Uint8List jpeg, OnlineExam exam, DigitModel 
 /// Reads a photographed handwritten roll/marks sticker, off the UI thread.
 Future<StickerReading> scanStickerPhoto(Uint8List jpeg, DigitModel digits) =>
     Isolate.run(() => scanSticker(_decodePhoto(jpeg), digits));
+
+/// Reads a photo for a Shifat's Tale CQ exam (bubble strip or handwritten
+/// sticker), off the UI thread.
+Future<CqPhotoReading> scanCqPhoto(Uint8List jpeg, CqStripLayout layout, DigitModel digits) =>
+    Isolate.run(() => scanCqPhotoGray(_decodePhoto(jpeg), layout, digits));
 
 /// Grayscale view of a live camera frame (Android YUV or iOS BGRA).
 GrayImage? frameToGray(CameraImage frame) {
