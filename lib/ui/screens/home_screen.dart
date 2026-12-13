@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../app_build.dart';
 import '../../core/sheet_config.dart';
 import '../../services/app_state.dart';
+import '../../services/hand_state.dart';
 import '../../services/online_state.dart';
 import '../../services/site_state.dart';
 import 'exam_form_screen.dart';
 import 'exam_screen.dart';
+import 'hand_exams_view.dart';
 import 'online_exams_view.dart';
 import 'site_view.dart';
 
@@ -19,11 +21,11 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-        length: 3,
+        length: 4,
         child: Builder(builder: (context) {
           final tabs = DefaultTabController.of(context);
           return ListenableBuilder(
-            listenable: Listenable.merge([tabs, OnlineState.instance, SiteState.instance]),
+            listenable: Listenable.merge([tabs, OnlineState.instance, SiteState.instance, HandState.instance]),
             builder: (context, _) => Scaffold(
               appBar: AppBar(
                 title: const Column(
@@ -54,7 +56,12 @@ class HomeScreen extends StatelessWidget {
                 bottom: const TabBar(
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
-                  tabs: [Tab(text: 'প্রশ্নপত্র (অনলাইন)'), Tab(text: 'OMR শিট'), Tab(text: "Shifat's Tale")],
+                  tabs: [
+                    Tab(text: 'প্রশ্নপত্র (অনলাইন)'),
+                    Tab(text: 'OMR শিট'),
+                    Tab(text: "Shifat's Tale"),
+                    Tab(text: 'হাতে লেখা নম্বর'),
+                  ],
                 ),
               ),
               floatingActionButton: tabs.index == 1
@@ -64,8 +71,14 @@ class HomeScreen extends StatelessWidget {
                       icon: const Icon(Icons.add),
                       label: const Text('নতুন পরীক্ষা'),
                     )
-                  : null,
-              body: const TabBarView(children: [OnlineExamsView(), _SheetExams(), SiteView()]),
+                  : tabs.index == 3 && HandState.instance.exams.isNotEmpty
+                      ? FloatingActionButton.extended(
+                          onPressed: () => openNewHandExam(context),
+                          icon: const Icon(Icons.add),
+                          label: const Text('নতুন পরীক্ষা'),
+                        )
+                      : null,
+              body: const TabBarView(children: [OnlineExamsView(), _SheetExams(), SiteView(), HandExamsView()]),
             ),
           );
         }),
