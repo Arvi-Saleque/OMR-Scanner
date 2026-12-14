@@ -1,10 +1,14 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/pairing_qr.dart';
 import '../../core/sheet_config.dart';
 import '../../models/site_cq_exam.dart';
 import '../../models/site_exam.dart';
+import '../../services/device_name.dart';
 import '../../services/site_state.dart';
+import '../theme/app_tokens.dart';
+import 'pair_qr_scan_screen.dart';
 import 'site_cq_exam_screen.dart';
 import 'site_exam_screen.dart';
 
@@ -26,8 +30,8 @@ class SiteView extends StatelessWidget {
                 const Icon(Icons.link, size: 48),
                 const SizedBox(height: 12),
                 const Text(
-                  'ওয়েবসাইটের OMR Scanner পাতায় "Pair a phone" চাপলে একটা কোড আসবে। '
-                  'সেই কোড দিয়ে এই ফোনটা একবার জোড়া লাগান।',
+                  'ওয়েবসাইটের OMR Scanner পাতায় "Pair a phone" চাপলে একটা QR আসবে। '
+                  'অ্যাপ দিয়ে সেটা স্ক্যান করলেই ফোনটা জোড়া লেগে যাবে।',
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
@@ -157,6 +161,22 @@ class _SitePairScreenState extends State<SitePairScreen> {
     final s = SiteState.instance;
     _url = TextEditingController(text: s.siteUrl ?? '');
     _name = TextEditingController(text: s.deviceName ?? '');
+    if (_name.text.isEmpty) {
+      defaultDeviceName().then((n) {
+        if (mounted && _name.text.isEmpty && n.isNotEmpty) _name.text = n;
+      });
+    }
+  }
+
+  Future<void> _scanQr() async {
+    final qr = await Navigator.push<PairingQr>(
+      context,
+      MaterialPageRoute(builder: (_) => const PairQrScanScreen()),
+    );
+    if (qr == null || !mounted) return;
+    _url.text = qr.site;
+    _code.text = qr.formattedCode;
+    await _pair();
   }
 
   @override
@@ -187,8 +207,37 @@ class _SitePairScreenState extends State<SitePairScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('ফোন জোড়া লাগান')),
         body: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(AppSpace.lg),
           children: [
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+              onPressed: _busy ? null : _scanQr,
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('QR স্ক্যান করে জোড়া লাগান'),
+            ),
+            const SizedBox(height: AppSpace.sm),
+            Text(
+              'ওয়েবসাইটের OMR Scanner পাতায় "Pair a phone" চাপলে QR আসবে। স্ক্যান করলে ঠিকানা আর কোড নিজে থেকে বসে যাবে।',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+            if (_busy) ...[
+              const SizedBox(height: AppSpace.lg),
+              const LinearProgressIndicator(),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: AppSpace.md),
+              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
+            const SizedBox(height: AppSpace.xxl),
+            Row(children: [
+              const Expanded(child: Divider()),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+                child: Text('অথবা হাতে লিখুন', style: Theme.of(context).textTheme.labelLarge),
+              ),
+              const Expanded(child: Divider()),
+            ]),
+            const SizedBox(height: AppSpace.lg),
             TextField(
               controller: _url,
               keyboardType: TextInputType.url,
@@ -219,15 +268,13 @@ class _SitePairScreenState extends State<SitePairScreen> {
               decoration: const InputDecoration(
                 labelText: 'ফোনের নাম',
                 hintText: 'যেমন: অফিসের ফোন',
+                helperText: 'ওয়েবসাইটের ফোনের তালিকায় এই নামে দেখাবে',
                 border: OutlineInputBorder(),
               ),
             ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ],
-            const SizedBox(height: 16),
-            FilledButton(
+            const SizedBox(height: AppSpace.lg),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
               onPressed: _busy ? null : _pair,
               child: _busy
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
