@@ -24,12 +24,21 @@ class ReviewScreen extends StatefulWidget {
   /// differently from [Exam]'s keys. Null when there is no key yet.
   final String? Function(int? setIndex, List<int?> answers)? scoreText;
 
+  /// False for a sheet whose roll isn't needed (a student's self exam):
+  /// the roll box is hidden and not checked.
+  final bool askRoll;
+
+  /// Label of the save button (default: সেভ করে পরের খাতা).
+  final String? saveLabel;
+
   const ReviewScreen({
     super.key,
     required this.exam,
     required this.reading,
     this.onSave,
     this.scoreText,
+    this.askRoll = true,
+    this.saveLabel,
   });
   @override
   State<ReviewScreen> createState() => _ReviewScreenState();
@@ -68,7 +77,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     super.dispose();
   }
 
-  bool get _rollUnclear => widget.reading.roll.contains('?');
+  bool get _rollUnclear => widget.askRoll && widget.reading.roll.contains('?');
 
   /// Unclear single marks whose likely answer can be accepted in one tap.
   /// Multiple marks are left for the teacher.
@@ -96,7 +105,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           _set = s.first.group.bubbles[s.first.bestGuess!].value;
         }
       }
-      if (_roll.text.length < widget.exam.config.rollDigits) {
+      if (widget.askRoll && _roll.text.length < widget.exam.config.rollDigits) {
         _roll.text = _guessDigits(FieldKind.roll);
       }
       if (_subjectCode.text.length < widget.exam.config.subjectCodeDigits) {
@@ -132,7 +141,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   void _save() {
     final roll = _roll.text.trim();
-    if (roll.isEmpty || roll.length != widget.exam.config.rollDigits) {
+    if (widget.askRoll && (roll.isEmpty || roll.length != widget.exam.config.rollDigits)) {
       _toast('রোল নম্বর ঠিক করে লিখুন');
       return;
     }
@@ -204,8 +213,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
             child: ListView(
               padding: const EdgeInsets.all(12),
               children: [
-                Row(children: [
-                  Expanded(
+                if (widget.askRoll || cfg.subjectCodeDigits > 0) Row(children: [
+                  if (widget.askRoll) Expanded(
                     child: TextField(
                       controller: _roll,
                       keyboardType: TextInputType.number,
@@ -302,7 +311,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               child: FilledButton.icon(
                 onPressed: _save,
                 icon: const Icon(Icons.check),
-                label: const Text('সেভ করে পরের খাতা'),
+                label: Text(widget.saveLabel ?? 'সেভ করে পরের খাতা'),
               ),
             ),
           ]),

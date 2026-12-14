@@ -28,7 +28,10 @@ class ScanScreen extends StatefulWidget {
   /// Screen title (default: স্ক্যান).
   final String? title;
 
-  const ScanScreen({super.key, this.exam, this.onPhoto, this.hint, this.title})
+  /// Close the camera after one saved sheet (a student's self exam), returning true.
+  final bool closeAfterSave;
+
+  const ScanScreen({super.key, this.exam, this.onPhoto, this.hint, this.title, this.closeAfterSave = false})
       : assert(exam != null || onPhoto != null);
   @override
   State<ScanScreen> createState() => _ScanScreenState();
@@ -39,6 +42,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   String? _error;
   bool _detecting = false;
   bool _capturing = false;
+  bool _closing = false;
   bool _autoCapture = true;
   List<Pt>? _markers;
   Size? _frameSize;
@@ -173,12 +177,17 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         );
       }
       if (saved == true) _scanned++;
+      if (saved == true && widget.closeAfterSave && mounted) {
+        _closing = true;
+        Navigator.pop(context, true);
+        return;
+      }
     } on ScanException catch (e) {
       _toast(e.message);
     } on CameraException catch (e) {
       _toast('ছবি তোলা যায়নি (${e.code})');
     } finally {
-      if (mounted) {
+      if (mounted && !_closing) {
         setState(() {
           _capturing = false;
           _markers = null;

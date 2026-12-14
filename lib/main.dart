@@ -5,6 +5,7 @@ import 'services/app_state.dart';
 import 'services/hand_state.dart';
 import 'services/online_state.dart';
 import 'services/site_state.dart';
+import 'services/student_state.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/theme/app_theme.dart';
 
@@ -15,6 +16,7 @@ Future<void> main() async {
   await OnlineState.instance.load();
   await SiteState.instance.load();
   await HandState.instance.load();
+  await StudentState.instance.load();
   runApp(const OmrApp());
 }
 
