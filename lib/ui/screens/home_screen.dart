@@ -6,21 +6,32 @@ import '../../services/app_state.dart';
 import '../../services/hand_state.dart';
 import '../../services/online_state.dart';
 import '../../services/site_state.dart';
+import '../../services/student_state.dart';
 import 'exam_form_screen.dart';
 import 'exam_screen.dart';
 import 'hand_exams_view.dart';
 import 'online_exams_view.dart';
 import 'site_view.dart';
+import 'student/student_home_screen.dart';
 
 /// Three modes: question papers made on the Effy Tech website (online, the
 /// student marks on the question paper), the app's own OMR sheets (offline,
 /// as before), and OMR sheets printed by the Shifat's Tale website (results
-/// go back to that website).
+/// go back to that website). A fourth: handwritten marks stickers.
+///
+/// In student mode ("আমি ছাত্র") the app shows only the student's self
+/// exams instead; the teacher's tabs come back with "শিক্ষক মোডে যাও".
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: StudentState.instance,
+        builder: (context, _) =>
+            StudentState.instance.studentMode ? const StudentHomeScreen() : _teacher(context),
+      );
+
+  Widget _teacher(BuildContext context) => DefaultTabController(
         length: 4,
         child: Builder(builder: (context) {
           final tabs = DefaultTabController.of(context);
@@ -37,6 +48,11 @@ class HomeScreen extends StatelessWidget {
                   ],
                 ),
                 actions: [
+                  TextButton.icon(
+                    onPressed: () => StudentState.instance.setStudentMode(true),
+                    icon: const Icon(Icons.school_outlined),
+                    label: const Text('আমি ছাত্র'),
+                  ),
                   if (tabs.index == 0 && OnlineState.instance.signedIn)
                     PopupMenuButton<String>(
                       onSelected: (_) => _signOut(context),
