@@ -2,7 +2,7 @@
 
 This file is the hand-over for any Claude session that works on this app, or on another project that needs to work with it. The phone app scans printed answer sheets, question papers, CQ strips and handwritten stickers, fully offline, and sends results to websites. Its main partner is the Shifat's Tales website (`effytech10-bot/Shifats-Tale`, Next.js + Supabase), whose CLAUDE.md has the server side of the same story (database, API, run order of SQL). `README.md` here describes phases 1-7 in Bengali; this file covers everything up to PR #13.
 
-Last checked against the code: branch `feat/play-release` (PR #13, 2026-12-15).
+Last checked against the code: `main` after PR #14 (2026-12-15). Play Store status and the steps left are in "Play Store release".
 
 ## Ground rules
 
@@ -22,13 +22,13 @@ flutter test
 flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...   # Supabase only for the Effy Tech tab
 ```
 
-- `.github/workflows/build-apk.yml` runs on every push to `main` (not for `*.md`-only changes), every PR and by hand: `flutter analyze`, `flutter test`, then `flutter build apk --release --split-per-abi` with version `1.0.<run_number>`, `APP_BUILD=<run_number>` (shown on the home screen) and the repo secrets `SUPABASE_URL` / `SUPABASE_ANON_KEY`. Artifact `omr-scanner-apk`; most phones need `app-arm64-v8a-release.apk`. On `main` and by hand it also builds the Play AAB and uploads it to Google Play (see "Google Play"). The workflow's file name must never change: its run number is the Android versionCode.
+- `.github/workflows/build-apk.yml` runs on every push to `main` (not for `*.md`-only changes), every PR and by hand: `flutter analyze`, `flutter test`, then `flutter build apk --release --split-per-abi` with version `1.0.<run_number>`, `APP_BUILD=<run_number>` (shown on the home screen) and the repo secrets `SUPABASE_URL` / `SUPABASE_ANON_KEY`. Artifact `omr-scanner-apk`; most phones need `app-arm64-v8a-release.apk`. On `main` and by hand it also tries to build the Play AAB and upload it, but that route is not used: Play builds are made on the owner's PC (see "Play Store release"). The workflow's file name must never change: its run number is the Android versionCode.
 - The owner installs APKs from Windows with `adb` over wireless debugging (APKs kept in their Downloads folder, `omr-scanner-apk`). Latest build mentioned: run 31 (Actions run 49254822361), which includes student mode.
 - Cloud Claude sessions in this project had no Flutter / Dart SDK and relied on CI. Say so in the PR when that is the case.
 - Scanner tests use synthetic phone photos made by Python scripts in `tool/synth/` (needs `opencv-python-headless`, `numpy`, `pymupdf`, and MNIST for handwriting); see README for the exact commands. Fixtures in `test/fixtures/` (sticker and CQ strip photos and the JSON they should read as; `cq_strip_layout_6.json` is copied from the website's layout functions).
 - Digit model: `assets/models/digits_cnn.bin`, a small CNN trained on MNIST by `tool/digits/train.py`, read by `lib/core/paper/digit_reader.dart`.
 
-## Google Play (PR #13)
+## Google Play code (PR #13; the CI upload part is not used, see "Play Store release")
 
 - Package name `com.effytech.omrscanner` (permanent once on Play), app name "OMR স্ক্যানার", Play App Signing (Google holds the app signing key; CI signs with the upload key).
 - The Dart package name stays `omr_scanner` (imports); only the Android `applicationId`, `namespace` and the Kotlin package of `MainActivity` are `com.effytech.omrscanner` (changed in PR #14 before the first Play upload; earlier test APKs used `com.omrscanner.omr_scanner`, so those phones need one uninstall). CI step "Check the upload key" fails early with a plain message if the keystore secret, its password or alias is wrong.
@@ -38,6 +38,128 @@ flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...  
 - In-app updates: `lib/services/app_update.dart` (`AppUpdateGate` around `HomeScreen`) checks Play at start and on resume (every 6 h); priority 4-5 = required dialog with no "পরে". Works only for installs from Play.
 - Analytics: `lib/services/analytics.dart` (`Analytics.init()` in `main`, `Analytics.event(name, params)`). Events now: `exam_created` (mode), `sheet_scanned` (mode: omr_sheet, question_paper, site_omr, site_cq, handwritten), `site_paired`, `student_signed_in`, `self_exam_submitted`, `app_update_accepted`. Never put names, rolls, marks, answers, emails, site addresses or photos in an event. New data sent anywhere means updating the privacy page (https://www.effytechbd.com/projects/effy-edu-omr-scanner/privacy-policy, repo Arvi-Saleque/Effy-Tech PR #131) and Play's Data safety form first.
 - Store images: `tool/brand/make_icons.py` draws the launcher icon, the 512px Play icon and the 1024x500 feature graphic.
+
+## Play Store release: where it stands and what is left (2026-12-15)
+
+This is the hand-over for whichever session finishes the Play Store work. The owner wants every step given in chat, one small step at a time, in Bengali script; they reply "done" after each. PowerShell commands always use the full path to the tool (new PowerShell windows lose PATH).
+
+### Decisions
+
+- Builds are made on the owner's Windows PC and uploaded to Play by hand, the same way as their Amal Tracker app. The GitHub route was abandoned on 2026-12-15: the `UPLOAD_KEYSTORE_BASE64` secret never saved the right value (CI kept decoding a 2568-byte file, while the real keystore is 2562 bytes and its base64 is 3416 characters), so "Check the upload key" failed on runs 39 and 40. No Play service account, no CI upload. Keep `.github/workflows/build-apk.yml` (it still builds test APKs); do not delete it without asking.
+- While the broken `UPLOAD_KEYSTORE_BASE64` secret exists, every CI run on `main` stops red at "Check the upload key". Deleting that secret (and the other `UPLOAD_*` secrets) makes CI green again with debug-signed test APKs. Not done yet; ask the owner.
+- Package `com.effytech.omrscanner`. Play app name chosen in chat: "EffyEdu OMR Scanner". Developer account "Effy Tech" is a Personal account, so Play's rule of 12+ testers opted in for 14 days in a row applies before production. The owner's Roktosetu closed test has a tester list that can be reused.
+- Privacy policy: https://www.effytechbd.com/projects/effy-edu-omr-scanner/privacy-policy (repo `Arvi-Saleque/Effy-Tech`, PR #131, merged). An older page https://shifatstales.com/privacy/omr-scanner (Shifats-Tale PR #37) still shows the old package name; whether to remove it is the owner's call.
+
+### Play Console status
+
+- Done: app created as `com.effytech.omrscanner`.
+- In progress: App content > App access ("Add sign in details", texts below). The owner must first make two test accounts (a teacher and a student).
+- Still to check or fill: the rest of App content (privacy policy URL, ads, content rating, target audience, news, advertising ID, data safety, government/financial/health), store listing, closed testing. Answers are under "Play Console answers" below; confirm with the owner what is already filled before repeating a form.
+- Internal app sharing is refused until the app is published on some track ("needs to be published before you can use internal app sharing"). Until then the owner checks builds with a local APK over adb.
+
+### The owner's PC
+
+| What | Where |
+| --- | --- |
+| Repo clone | `D:\work\app development\OMR-Scanner` (pull `main` there) |
+| Flutter | `D:\tools\flutter-3.50.2\bin\flutter.bat` (also `D:\tools\flutter-3.41.1-pinned`, too old for pubspec's Dart `^3.14.2`; do not use) |
+| adb | `C:\Android\sdk\platform-tools\adb.exe` (copies also at `C:\Android\adb.exe` and `C:\AndroidSDK\platform-tools\adb.exe`) |
+| keytool | `C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe` (if missing there, search the PC for `keytool.exe`) |
+| Upload keystore | `C:/Users/Arvi_Salek/Downloads/omr-release.jks`, alias `omr` |
+| Signing config | `android\key.properties` (git-ignored): `storeFile`, `storePassword`, `keyAlias`, `keyPassword`, later `metaAppId`, `metaClientToken`. The owner typed the passwords themselves; never ask for them in chat. |
+
+- The project is on D: and the pub cache on C:, which breaks Kotlin's incremental compile ("Could not close incremental caches"). The owner added `kotlin.incremental=false` to `android\gradle.properties` on the PC only. It is not committed: a matching commit would make their next `git pull` refuse over the local edit. If it is ever committed, first have them run `git checkout -- android\gradle.properties`.
+- If `storeFile` in `key.properties` points at a missing file, the release build quietly signs with the debug key. Always run the keytool check below before a Play upload.
+
+### Building on the PC
+
+Version rule: every Play upload needs a higher build number. 1.0.41 (41) was built but never uploaded to Play. The next upload is 1.0.42 (42), then 43, 44 and so on; keep the name `1.0.N` with build number `N`.
+
+The next build must include the Supabase values so the "প্রশ্নপত্র (অনলাইন)" tab works for Play's reviewers. They come from Effy Tech's Supabase project > Project Settings > API (Project URL and the anon / publishable key). The owner types them into the command on their PC; they are not put in the repo or chat. Until Meta is set up, `META_ENABLED` stays `false`.
+
+```powershell
+cd "D:\work\app development\OMR-Scanner"
+& "D:\tools\flutter-3.50.2\bin\flutter.bat" clean
+& "D:\tools\flutter-3.50.2\bin\flutter.bat" build appbundle --release --build-name=1.0.42 --build-number=42 --dart-define=APP_BUILD=42 --dart-define=META_ENABLED=false --dart-define=SUPABASE_URL=<Project URL> --dart-define=SUPABASE_ANON_KEY=<anon key>
+```
+
+Output: `build\app\outputs\bundle\release\app-release.aab` (1.0.41 was 65.1 MB).
+
+Test APKs for the owner's own phone (same version flags, then install the arm64 one):
+
+```powershell
+& "D:\tools\flutter-3.50.2\bin\flutter.bat" build apk --release --split-per-abi --build-name=1.0.42 --build-number=42 --dart-define=APP_BUILD=42 --dart-define=META_ENABLED=false --dart-define=SUPABASE_URL=<Project URL> --dart-define=SUPABASE_ANON_KEY=<anon key>
+& "C:\Android\sdk\platform-tools\adb.exe" install -r build\app\outputs\flutter-apk\app-arm64-v8a-release.apk
+```
+
+Signing check before every Play upload. The first upload makes this certificate the app's upload key for good, so it must be the `omr` key, never "CN=Android Debug":
+
+```powershell
+& "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -printcert -jarfile build\app\outputs\bundle\release\app-release.aab
+```
+
+Phones that have an adb-installed APK must uninstall it once before installing from Play (Play re-signs with Google's key), and lose the app's local data then. The old test app `com.omrscanner.omr_scanner` is a separate app.
+
+### App access: reviewer sign-in texts (English, under Play's 500 characters)
+
+Where sign-in is needed: "OMR শিট" and "হাতে লেখা নম্বর" need none. "প্রশ্নপত্র (অনলাইন)" needs an Effy Tech teacher account (only teachers listed in `qs_teachers`). "আমি ছাত্র" (student mode, screen "ছাত্র লগইন") needs a Shifat's Tales student account plus the site address. The "Shifat's Tale" tab pairs with a code shown on the website, which reviewers cannot get. Reviewers cannot create accounts, so the owner makes the two test accounts and types the email and password only into Play Console. The declaration checkbox ("Sign in details ... provide full access ...") is the owner's to tick or leave.
+
+Set 1, Name `Teacher account` (430 characters):
+
+```
+Most of the app needs no sign-in: the "OMR শিট" (OMR sheet) and "হাতে লেখা নম্বর" (Handwritten marks) tabs scan printed sheets offline. Teacher login: open the "প্রশ্নপত্র (অনলাইন)" (Question papers online) tab, tap "লগইন" (Login), type the email and password above into "ইমেইল" (Email) and "পাসওয়ার্ড" (Password), tap "লগইন". The "Shifat's Tale" tab pairs only with one partner school's website, using a code shown to its staff.
+```
+
+Set 2, Name `Student account` (369 characters; check that students sign in at this address):
+
+```
+Student mode: on the home screen tap "আমি ছাত্র" (I am a student). In "ওয়েবসাইট" (Website) type https://shifatstales.com, then type the email and password above into "ইমেইল" (Email) and "পাসওয়ার্ড" (Password) and tap "লগইন" (Login). The screen "সেলফ পরীক্ষা" (Self exams) then lists practice exams. Scanning a self-exam sheet needs the printed sheet with its QR code.
+```
+
+### Play Console answers (from the code; the owner reads and submits each form, since submitting is their declaration)
+
+| Form | Answer |
+| --- | --- |
+| Privacy policy | https://www.effytechbd.com/projects/effy-edu-omr-scanner/privacy-policy |
+| Ads | No ads |
+| Content rating | Owner's email; category "Reference, News, or Educational" (or "All other app types"); No to violence, sexual content, gambling and the rest |
+| Target audience | 13-15, 16-17, 18 and over (not under 13, which adds the Families policy) |
+| News app | No |
+| Advertising ID | Yes (Meta SDK and Firebase Analytics), purpose Analytics |
+| Government, financial features, health | None |
+
+Data safety: collects data Yes; encrypted in transit Yes (HTTPS); no account creation in the app (it signs in with website accounts); deletion by request through the contact on the privacy page. Photos are not declared: camera images are processed on the phone and never uploaded.
+
+| Data type | Collected | Shared | Why |
+| --- | --- | --- | --- |
+| Personal info > Email address | Yes | No | Account management, App functionality |
+| App activity > Other user-generated content (scan results, marks) | Yes | No | App functionality |
+| App activity > App interactions | Yes | Yes (Meta) | Analytics |
+| App info and performance > Crash logs, Diagnostics | Yes | No | Analytics |
+| Device or other IDs | Yes | Yes (Meta) | Analytics, Advertising or marketing |
+
+If new data is ever sent anywhere, update the privacy page and this form first.
+
+Store listing (Grow users > Store presence > Main store listing; Bengali first, then add English en-US under Store settings > Manage translations):
+
+- Bengali short description: ফোনের ক্যামেরায় OMR শিট স্ক্যান করে সাথে সাথে নম্বর, ফলাফল Excel-এ।
+- Bengali full description: OMR স্ক্যানার দিয়ে শিক্ষকরা ফোনের ক্যামেরাতেই MCQ পরীক্ষার OMR শিট দেখে নম্বর দিতে পারেন। আলাদা মেশিন বা স্ক্যানার লাগে না। যা যা করা যায়: অফলাইনে পরীক্ষা বানিয়ে উত্তরমালা দেওয়া, তারপর একটার পর একটা শিট স্ক্যান; রোল আর প্রাপ্ত নম্বর সাথে সাথে দেখা, শেষে Excel ফাইল; হাতে লেখা রোল আর নম্বরের খাতা স্ক্যান করে তালিকা বানানো; Shifat's Tale সাইটের সাথে QR দিয়ে জোড়া লাগিয়ে প্রশ্নপত্রের উত্তর আর CQ খাতার নম্বর সরাসরি সাইটে পাঠানো; ছাত্র মোডে নিজে নিজে পরীক্ষা দিয়ে ফলাফল দেখা। ক্যামেরার ছবি ফোনেই প্রক্রিয়া হয়, কোথাও আপলোড হয় না। নতুন আপডেট এলে অ্যাপ নিজেই জানাবে।
+- English short description: Scan OMR answer sheets with your phone camera and get marks instantly.
+- English full description: OMR Scanner lets teachers mark MCQ answer sheets with just a phone camera. No scanner or special machine needed. Create an exam offline, set the answer key, then scan sheets one after another; see roll and marks right away, export results to Excel; scan handwritten roll and marks sheets into a list; pair with the Shifat's Tale website by QR to send answers and CQ marks straight to the site; student mode for self exams. Camera photos are processed on the phone and never uploaded. The app tells you when an update is ready.
+- Category Education. Icon 512x512 and feature graphic 1024x500: `tool/brand/make_icons.py` (copies in the project's shared files under `play-store/`). Phone screenshots: 2 or more, 4-6 is better, taken by the owner on their phone with demo data (home, making an exam, scanning, results, pairing, student mode). Contact email is shown publicly on Play; which one is the owner's choice.
+
+### Remaining steps, in order
+
+1. App access: the owner makes the test teacher and student accounts, then adds the two sign-in sets above.
+2. The rest of App content and the store listing (answers above).
+3. Build 1.0.42 with the Supabase values, run the keytool check, install the APK once on the owner's phone to confirm the online tab signs in.
+4. Test and release > Testing > Closed testing > "Closed testing - Alpha": countries (Bangladesh, more if wanted), testers (an email list or Google Group with more than 12 people; the Roktosetu list can be reused), Create new release with Play App Signing (Google-generated key), upload the 1.0.42 `.aab`, release notes (one Bengali line such as "প্রথম টেস্ট সংস্করণ"), Next > Save > Send for review. Sending for review is the owner's step.
+5. After review passes (the first one can take days), copy the opt-in link from the Testers tab and send it to testers; they tap "Become a tester" and install from Play. The 14 days count from the day 12 testers are opted in; testers really using the app and giving feedback helps the production application.
+6. Meta: developers.facebook.com > Create app (linked to the business account that will run ads), privacy policy URL as above, Add platform > Android with package `com.effytech.omrscanner` and class `com.effytech.omrscanner.MainActivity` (no Facebook login, so key hashes can stay empty). Put the App ID and Client Token into `android\key.properties` as `metaAppId` and `metaClientToken`, and build with `--dart-define=META_ENABLED=true`. Switch the Meta app to Live before running ads. Events sent: Meta's own app open plus `exam_created`, `sheet_scanned`, `site_paired`, `student_signed_in`, `self_exam_submitted`, `app_update_accepted` (no names, rolls, marks or emails).
+7. Firebase: console.firebase.google.com > Create a project (Analytics on) > add Android app `com.effytech.omrscanner` > download `google-services.json` into `android\app\` on the PC (git-ignored) > enable Crashlytics. The next build includes Analytics and Crashlytics automatically.
+8. Every later update: raise the build number, build the AAB, keytool check, upload to the same closed-testing track. Installed testers see the in-app update prompt (only for installs from Play). Play's update priority can't be set by a hand upload in the Console, so the "required update" dialog (priority 4-5) needs the Play Developer API; without it every update shows the normal prompt with "পরে".
+9. After 14 days with 12+ testers: Dashboard > Apply for production, answer Play's questions about the test, then release to production.
+10. Not tested on a phone yet: the in-app update prompt, Meta events reaching Events Manager, Crashlytics reports, and the whole app with real printed paper.
 
 ## The app's modes (home screen tabs)
 
@@ -125,7 +247,7 @@ Sizes: OMR sheet A4, up to 100 questions, 4 options, 1-4 sets (ক খ গ ঘ),
 - Student mode has no tap-to-answer grid (the website has one); offered, not decided.
 - `README.md` stops at phase 7; QR pairing (PR #10) and student mode (PR #11) are only described here.
 - The app version in `pubspec.yaml` stays `1.0.0+1`; CI sets the real version from the run number.
-- Google Play (2026-12-15): PR #13 built in CI only (no secrets set yet, Firebase path checked with a throwaway config). Not yet done by the owner: the GitHub secrets, creating the app in Play Console, the first AAB upload by hand, store listing, Data safety, content rating, 12+ testers for 14 days (personal account rule), Meta app and Firebase project. Not tested on a phone: in-app update prompt, Meta events reaching Events Manager, Crashlytics reports. Guide for the owner: Claude Doc "OMR স্ক্যানার: Google Play-তে তোলার গাইড".
+- Google Play: see "Play Store release" for what is done and what is left. The old Claude Doc guide ("OMR স্ক্যানার: Google Play-তে তোলার গাইড") still names the old package and privacy URL and the abandoned GitHub upload; this file replaces it.
 - Phones that had the APK from adb must uninstall it once before installing from Play (Play re-signs with Google's key); local data on the phone is lost then.
 
 ## For other projects that want to use this app
