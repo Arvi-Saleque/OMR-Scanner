@@ -92,6 +92,27 @@ jobs:
             echo "::warning::META_APP_ID / META_CLIENT_TOKEN are not set: Meta app events are off in this build"
           fi
 
+      - name: Check the upload key
+        # Fails early with a plain message when the keystore secret does not
+        # decode to a real keystore, or the password or alias is wrong.
+        # Prints only the file size, never a secret.
+        if: env.UPLOAD_KEYSTORE_PATH != ''
+        env:
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+        run: |
+          size=$(stat -c %s "$UPLOAD_KEYSTORE_PATH")
+          echo "Decoded keystore: $size bytes"
+          if ! keytool -list -keystore "$UPLOAD_KEYSTORE_PATH" -storepass:env UPLOAD_KEYSTORE_PASSWORD >/dev/null 2>&1; then
+            echo "::error::UPLOAD_KEYSTORE_BASE64 is not a readable keystore ($size bytes), or UPLOAD_KEYSTORE_PASSWORD is wrong. Re-encode the .jks file and set the secret again."
+            exit 1
+          fi
+          if ! keytool -list -keystore "$UPLOAD_KEYSTORE_PATH" -storepass:env UPLOAD_KEYSTORE_PASSWORD -alias "$UPLOAD_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::The keystore has no key with the alias in UPLOAD_KEY_ALIAS."
+            exit 1
+          fi
+          echo "Upload key OK"
+
       - name: Build APK (split per ABI keeps it small)
         # Effy Tech's Supabase project for question-paper mode (repo secrets).
         # The anon / publishable key is public; RLS protects every table.
@@ -175,7 +196,7 @@ jobs:
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.omrscanner.omr_scanner
+          packageName: com.effytech.omrscanner
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
           releaseName: 1.0.${{ github.run_number }}
           track: ${{ vars.PLAY_TRACK || 'alpha' }}
