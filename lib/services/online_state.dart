@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/online_exam.dart';
+import 'analytics.dart';
 
 /// Effy Tech's Supabase project, given at build time:
 ///   flutter build apk --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...
@@ -182,6 +183,7 @@ class OnlineState extends ChangeNotifier {
       results.insert(0, r);
     }
     _changed();
+    Analytics.event('sheet_scanned', {'mode': 'question_paper'});
     unawaited(uploadPending());
     return i >= 0;
   }

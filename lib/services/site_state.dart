@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/site_cq_exam.dart';
 import '../models/site_exam.dart';
+import 'analytics.dart';
 
 /// The API version of the website that this app understands.
 const siteApiVersion = 1;
@@ -140,6 +141,7 @@ class SiteState extends ChangeNotifier {
     teacherName = res.json['teacherName'] as String?;
     syncError = null;
     _changed();
+    Analytics.event('site_paired');
     await refresh();
   }
 
@@ -243,6 +245,7 @@ class SiteState extends ChangeNotifier {
   void submit(SiteScan s) {
     scans.insert(0, s);
     _changed();
+    Analytics.event('sheet_scanned', {'mode': 'site_omr'});
     unawaited(uploadPending());
   }
 
@@ -255,6 +258,7 @@ class SiteState extends ChangeNotifier {
   void submitCq(SiteCqScan s) {
     cqScans.insert(0, s);
     _changed();
+    Analytics.event('sheet_scanned', {'mode': 'site_cq'});
     unawaited(uploadPending());
   }
 

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/self_exam.dart';
 import 'site_state.dart' show SiteState;
+import 'analytics.dart';
 
 /// Student mode ("আমি ছাত্র"): a student signs in with their Shifat's Tale
 /// account, sees the self exams their batch was given, scans the answer
@@ -129,6 +130,7 @@ class StudentState extends ChangeNotifier {
     code = s?['code'] as String?;
     syncError = null;
     _changed();
+    Analytics.event('student_signed_in');
     await refresh();
   }
 
@@ -235,6 +237,7 @@ class StudentState extends ChangeNotifier {
     final sheet = PendingSheet(clientId: newClientId(), examId: exam.id, examTitle: exam.title, answers: answers);
     pending.insert(0, sheet);
     _changed();
+    Analytics.event('self_exam_submitted');
     return _send(sheet, exam.title);
   }
 

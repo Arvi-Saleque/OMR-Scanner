@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/scan/gray_image.dart';
 import '../models/hand_exam.dart';
+import 'analytics.dart';
 
 /// Handwritten roll/marks exams, saved to their own JSON file after every
 /// change (same pattern as [AppState]).
@@ -60,6 +61,7 @@ class HandState extends ChangeNotifier {
     final e = HandExam(id: newId(), title: title, fullMarks: fullMarks);
     exams.insert(0, e);
     changed();
+    Analytics.event('exam_created', {'mode': 'handwritten'});
     return e;
   }
 
@@ -97,6 +99,7 @@ class HandState extends ChangeNotifier {
     final rec = HandRecord(id: id, roll: roll, marks: marks, editedCells: editedCells, imagePath: path);
     exam.records.insert(0, rec);
     changed();
+    Analytics.event('sheet_scanned', {'mode': 'handwritten'});
     return rec;
   }
 

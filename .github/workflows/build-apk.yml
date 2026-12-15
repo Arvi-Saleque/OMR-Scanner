@@ -1,14 +1,53 @@
 name: Build APK
 
+# One workflow builds everything, so github.run_number keeps rising and is
+# used as the Android versionCode (Play only accepts a higher one each time).
+# Do not rename or recreate this file: a new workflow starts counting at 1.
+#
+# - Pull requests: analyze, test, release APKs (artifact) for testing by hand.
+# - Push to main / run by hand: the same APKs, plus the signed Play AAB, and,
+#   when the Play secret is set, upload to Google Play (closed testing).
+#
+# Secrets (Settings > Secrets and variables > Actions > Secrets):
+#   UPLOAD_KEYSTORE_BASE64    upload key (.jks) as base64
+#   UPLOAD_KEYSTORE_PASSWORD  its store password
+#   UPLOAD_KEY_ALIAS          its key alias
+#   UPLOAD_KEY_PASSWORD       its key password
+#   PLAY_SERVICE_ACCOUNT_JSON Google Play service account key (JSON)
+#   META_APP_ID / META_CLIENT_TOKEN  Meta (Facebook) app, for app events
+#   GOOGLE_SERVICES_JSON      Firebase google-services.json (Analytics, Crashlytics)
+#   SUPABASE_URL / SUPABASE_ANON_KEY  Effy Tech question-paper mode
+# Variables (same page, Variables tab), all optional:
+#   PLAY_TRACK            Play track to upload to; default "alpha" (= Closed testing)
+#   PLAY_RELEASE_STATUS   "completed" (default; goes to review, then testers) or "draft"
+#   PLAY_UPDATE_PRIORITY  0-5; 4 or 5 makes the in-app update required. Default 2
+
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
   pull_request:
   workflow_dispatch:
+    inputs:
+      upload_to_play:
+        description: 'Upload the AAB to Google Play'
+        type: boolean
+        default: true
+      update_priority:
+        description: 'In-app update priority 0-5 (4-5 = required update). Empty = PLAY_UPDATE_PRIORITY or 2'
+        required: false
+        default: ''
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_BUILD: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -22,12 +61,48 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+      - name: Set up signing key and SDK config from secrets
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          META_CLIENT_TOKEN: ${{ secrets.META_CLIENT_TOKEN }}
+        run: |
+          if [ -n "$UPLOAD_KEYSTORE_BASE64" ]; then
+            printf '%s' "$UPLOAD_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/upload.jks"
+            echo "UPLOAD_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::UPLOAD_KEYSTORE_BASE64 is not set: APKs are signed with a throwaway debug key and no Play AAB is made"
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            # Accept the file pasted as-is or as base64.
+            if printf '%s' "$GOOGLE_SERVICES_JSON" | head -c 1 | grep -q '{'; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d ' \r\n' | base64 -d > android/app/google-services.json
+            fi
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON is not set: Firebase Analytics and Crashlytics are off in this build"
+          fi
+          if [ -n "$META_APP_ID" ] && [ -n "$META_CLIENT_TOKEN" ]; then
+            echo "META_ENABLED=true" >> "$GITHUB_ENV"
+          else
+            echo "META_ENABLED=false" >> "$GITHUB_ENV"
+            echo "::warning::META_APP_ID / META_CLIENT_TOKEN are not set: Meta app events are off in this build"
+          fi
+
       - name: Build APK (split per ABI keeps it small)
         # Effy Tech's Supabase project for question-paper mode (repo secrets).
         # The anon / publishable key is public; RLS protects every table.
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          META_CLIENT_TOKEN: ${{ secrets.META_CLIENT_TOKEN }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
             echo "::warning::SUPABASE_URL / SUPABASE_ANON_KEY secrets are not set: question-paper mode will be off in this APK"
@@ -35,9 +110,76 @@ jobs:
           flutter build apk --release --split-per-abi \
             --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }} \
             --dart-define=APP_BUILD=${{ github.run_number }} \
+            --dart-define=META_ENABLED="$META_ENABLED" \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
       - uses: actions/upload-artifact@v4
         with:
           name: omr-scanner-apk
           path: build/app/outputs/flutter-apk/*.apk
+
+      - name: Build Play app bundle (AAB)
+        if: env.RELEASE_BUILD == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          META_CLIENT_TOKEN: ${{ secrets.META_CLIENT_TOKEN }}
+        run: |
+          if [ -z "$UPLOAD_KEYSTORE_PATH" ]; then
+            echo "::warning::No upload key in secrets, so no Play AAB this time (APKs above are still built)"
+            exit 0
+          fi
+          flutter build appbundle --release \
+            --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }} \
+            --dart-define=APP_BUILD=${{ github.run_number }} \
+            --dart-define=META_ENABLED="$META_ENABLED" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          echo "AAB_BUILT=true" >> "$GITHUB_ENV"
+          if [ -f build/app/outputs/mapping/release/mapping.txt ]; then
+            echo "MAPPING_FILE=build/app/outputs/mapping/release/mapping.txt" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: env.AAB_BUILT == 'true'
+        with:
+          name: omr-scanner-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+
+      - name: Decide whether to upload to Google Play
+        id: play
+        if: env.AAB_BUILT == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          WANT_UPLOAD: ${{ github.event_name == 'push' || inputs.upload_to_play }}
+          PRIORITY_INPUT: ${{ inputs.update_priority }}
+          PRIORITY_VAR: ${{ vars.PLAY_UPDATE_PRIORITY }}
+        run: |
+          if [ "$WANT_UPLOAD" != "true" ]; then echo "upload=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::warning::PLAY_SERVICE_ACCOUNT_JSON is not set: download the AAB artifact and upload it in Play Console by hand"
+            echo "upload=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          p="${PRIORITY_INPUT:-${PRIORITY_VAR:-2}}"
+          case "$p" in [0-5]) ;; *) p=2 ;; esac
+          echo "priority=$p" >> "$GITHUB_OUTPUT"
+          echo "upload=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to Google Play
+        if: steps.play.outputs.upload == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.omrscanner.omr_scanner
+          releaseFiles: build/app/outputs/bundle/release/app-release.aab
+          releaseName: 1.0.${{ github.run_number }}
+          track: ${{ vars.PLAY_TRACK || 'alpha' }}
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+          inAppUpdatePriority: ${{ steps.play.outputs.priority }}
+          whatsNewDirectory: distribution/whatsnew
+          mappingFile: ${{ env.MAPPING_FILE }}

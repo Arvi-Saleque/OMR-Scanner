@@ -2,7 +2,7 @@
     <!-- Teacher sign-in, exam download and result upload (question-paper mode). -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="omr_scanner"
+        android:label="OMR স্ক্যানার"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -27,6 +27,17 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Meta (Facebook) SDK: app events and install attribution for ads.
+             The ID and token come from secrets at build time (see
+             app/build.gradle.kts); without them metaEnabled is false and the
+             SDK stays asleep. AutoLogMetaDataEnabled is off so screen titles
+             and links (pairing codes, tokens) never go to Meta. -->
+        <meta-data android:name="com.facebook.sdk.ApplicationId" android:value="@string/facebook_app_id"/>
+        <meta-data android:name="com.facebook.sdk.ClientToken" android:value="@string/facebook_client_token"/>
+        <meta-data android:name="com.facebook.sdk.AutoInitEnabled" android:value="${metaEnabled}"/>
+        <meta-data android:name="com.facebook.sdk.AutoLogAppEventsEnabled" android:value="${metaEnabled}"/>
+        <meta-data android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled" android:value="${metaEnabled}"/>
+        <meta-data android:name="com.facebook.sdk.AutoLogMetaDataEnabled" android:value="false"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
