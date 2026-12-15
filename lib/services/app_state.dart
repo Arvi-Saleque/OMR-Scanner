@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/sheet_config.dart';
 import '../models/exam.dart';
+import 'analytics.dart';
 
 /// App state, saved to a JSON file in the app's private storage after every
 /// change, so nothing is lost when the app is closed.
@@ -55,6 +56,7 @@ class AppState extends ChangeNotifier {
     final e = Exam(config);
     exams.insert(0, e);
     changed();
+    Analytics.event('exam_created', {'mode': 'omr_sheet'});
     return e;
   }
 
@@ -79,6 +81,7 @@ class AppState extends ChangeNotifier {
       exam.results.insert(0, r);
     }
     changed();
+    Analytics.event('sheet_scanned', {'mode': 'omr_sheet'});
     return replaced;
   }
 

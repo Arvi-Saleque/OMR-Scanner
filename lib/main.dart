@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'services/analytics.dart';
 import 'services/app_state.dart';
+import 'services/app_update.dart';
 import 'services/hand_state.dart';
 import 'services/online_state.dart';
 import 'services/site_state.dart';
@@ -12,6 +14,7 @@ import 'ui/theme/app_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await Analytics.init();
   await AppState.instance.load();
   await OnlineState.instance.load();
   await SiteState.instance.load();
@@ -29,6 +32,6 @@ class OmrApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
-        home: const HomeScreen(),
+        home: const AppUpdateGate(child: HomeScreen()),
       );
 }
