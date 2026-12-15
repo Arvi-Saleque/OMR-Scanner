@@ -1,4 +1,4 @@
-package com.omrscanner.omr_scanner
+package com.effytech.omrscanner
 
 import io.flutter.embedding.android.FlutterActivity
 

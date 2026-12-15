@@ -47,7 +47,7 @@ if (hasFirebase) {
 }
 
 android {
-    namespace = "com.omrscanner.omr_scanner"
+    namespace = "com.effytech.omrscanner"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -62,7 +62,7 @@ android {
 
     defaultConfig {
         // Play Store package name. It can never change once the app is on Play.
-        applicationId = "com.omrscanner.omr_scanner"
+        applicationId = "com.effytech.omrscanner"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // CI sets both from the GitHub Actions run number (--build-number /
