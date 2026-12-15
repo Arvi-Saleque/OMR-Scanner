@@ -1,8 +1,8 @@
 # OMR স্ক্যানার (Flutter app): notes for Claude sessions
 
-This file is the hand-over for any Claude session that works on this app, or on another project that needs to work with it. The phone app scans printed answer sheets, question papers, CQ strips and handwritten stickers, fully offline, and sends results to websites. Its main partner is the Shifat's Tales website (`effytech10-bot/Shifats-Tale`, Next.js + Supabase), whose CLAUDE.md has the server side of the same story (database, API, run order of SQL). `README.md` here describes phases 1-7 in Bengali; this file covers everything up to PR #11.
+This file is the hand-over for any Claude session that works on this app, or on another project that needs to work with it. The phone app scans printed answer sheets, question papers, CQ strips and handwritten stickers, fully offline, and sends results to websites. Its main partner is the Shifat's Tales website (`effytech10-bot/Shifats-Tale`, Next.js + Supabase), whose CLAUDE.md has the server side of the same story (database, API, run order of SQL). `README.md` here describes phases 1-7 in Bengali; this file covers everything up to PR #13.
 
-Last checked against the code: `main` after PR #11 (2026-12-14).
+Last checked against the code: branch `feat/play-release` (PR #13, 2026-12-15).
 
 ## Ground rules
 
@@ -11,7 +11,7 @@ Last checked against the code: `main` after PR #11 (2026-12-14).
 - UI follows the owner's UI kit (`Arvi-Saleque/uiux-kit`): colors, spacing and type only from `lib/ui/theme/` (`app_colors.dart`, `app_tokens.dart`, `app_theme.dart`, `status_colors.dart`) and shared widgets in `lib/ui/widgets/kit.dart`; light and dark mode; 48dp tap targets; must run well on low-end phones.
 - Scanning is pure Dart (no OpenCV, no network). Keep it that way so the APK stays small and scanning works offline.
 - Any change to a printed layout must change the matching website file in the same breath (see "Shared contracts").
-- Never put secret values in code, docs, PRs or chat. Known issue: `android/app/omr-release.jks` and its passwords are committed in `android/app/build.gradle.kts`; do not copy them anywhere, and move them to CI secrets if the owner asks.
+- Never put secret values in code, docs, PRs or chat. Since PR #13 the upload key, Play service account, Meta and Firebase config live only in GitHub Actions secrets (or a git-ignored `android/key.properties` on a developer's computer). The old `omr-release.jks` and its passwords are still in git history before PR #13; never copy them anywhere.
 
 ## Build, test, install
 
@@ -22,11 +22,21 @@ flutter test
 flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...   # Supabase only for the Effy Tech tab
 ```
 
-- `.github/workflows/build-apk.yml` runs on every push to `main`, every PR and by hand: `flutter analyze`, `flutter test`, then `flutter build apk --release --split-per-abi` with version `1.0.<run_number>`, `APP_BUILD=<run_number>` (shown on the home screen) and the repo secrets `SUPABASE_URL` / `SUPABASE_ANON_KEY`. Artifact `omr-scanner-apk`; most phones need `app-arm64-v8a-release.apk`.
+- `.github/workflows/build-apk.yml` runs on every push to `main` (not for `*.md`-only changes), every PR and by hand: `flutter analyze`, `flutter test`, then `flutter build apk --release --split-per-abi` with version `1.0.<run_number>`, `APP_BUILD=<run_number>` (shown on the home screen) and the repo secrets `SUPABASE_URL` / `SUPABASE_ANON_KEY`. Artifact `omr-scanner-apk`; most phones need `app-arm64-v8a-release.apk`. On `main` and by hand it also builds the Play AAB and uploads it to Google Play (see "Google Play"). The workflow's file name must never change: its run number is the Android versionCode.
 - The owner installs APKs from Windows with `adb` over wireless debugging (APKs kept in their Downloads folder, `omr-scanner-apk`). Latest build mentioned: run 31 (Actions run 49254822361), which includes student mode.
 - Cloud Claude sessions in this project had no Flutter / Dart SDK and relied on CI. Say so in the PR when that is the case.
 - Scanner tests use synthetic phone photos made by Python scripts in `tool/synth/` (needs `opencv-python-headless`, `numpy`, `pymupdf`, and MNIST for handwriting); see README for the exact commands. Fixtures in `test/fixtures/` (sticker and CQ strip photos and the JSON they should read as; `cq_strip_layout_6.json` is copied from the website's layout functions).
 - Digit model: `assets/models/digits_cnn.bin`, a small CNN trained on MNIST by `tool/digits/train.py`, read by `lib/core/paper/digit_reader.dart`.
+
+## Google Play (PR #13)
+
+- Package name `com.omrscanner.omr_scanner` (permanent once on Play), app name "OMR স্ক্যানার", Play App Signing (Google holds the app signing key; CI signs with the upload key).
+- Secrets (GitHub > Settings > Secrets and variables > Actions): `UPLOAD_KEYSTORE_BASE64`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS`, `UPLOAD_KEY_PASSWORD` (upload key; without them release builds use the debug key and no AAB is made), `PLAY_SERVICE_ACCOUNT_JSON` (auto upload; without it the AAB is only an artifact), `META_APP_ID` + `META_CLIENT_TOKEN` (Meta app events; off without them), `GOOGLE_SERVICES_JSON` (Firebase; off without it), `SUPABASE_URL` / `SUPABASE_ANON_KEY`. Variables: `PLAY_TRACK` (default `alpha` = Closed testing; `production` later), `PLAY_RELEASE_STATUS` (default `completed`; `draft` while the app is still a draft on Play), `PLAY_UPDATE_PRIORITY` (0-5, default 2).
+- `android/app/build.gradle.kts` reads the secrets from env vars or `android/key.properties`; the Firebase Gradle plugins are applied only when `android/app/google-services.json` exists (git-ignored, CI writes it). Meta settings are manifest placeholders + `resValue`s; `AutoLogMetaDataEnabled` is off so links and screen titles never reach Meta.
+- Upload: `r0adkll/upload-google-play@v1`, release notes from `distribution/whatsnew/whatsnew-bn-BD` and `whatsnew-en-US` (edit them in a PR before a release worth describing; Play shows them to testers). Run the workflow by hand with an update priority of 4 or 5 to force an update.
+- In-app updates: `lib/services/app_update.dart` (`AppUpdateGate` around `HomeScreen`) checks Play at start and on resume (every 6 h); priority 4-5 = required dialog with no "পরে". Works only for installs from Play.
+- Analytics: `lib/services/analytics.dart` (`Analytics.init()` in `main`, `Analytics.event(name, params)`). Events now: `exam_created` (mode), `sheet_scanned` (mode: omr_sheet, question_paper, site_omr, site_cq, handwritten), `site_paired`, `student_signed_in`, `self_exam_submitted`, `app_update_accepted`. Never put names, rolls, marks, answers, emails, site addresses or photos in an event. New data sent anywhere means updating the privacy page (website `/privacy/omr-scanner`) and Play's Data safety form first.
+- Store images: `tool/brand/make_icons.py` draws the launcher icon, the 512px Play icon and the 1024x500 feature graphic.
 
 ## The app's modes (home screen tabs)
 
@@ -56,6 +66,7 @@ Each state class saves to its own JSON file in the app's private storage after e
 | #9 | Shifat's Tale CQ strips and exam stickers, sent to the website (website PRs #20, #22) |
 | #10 | Pair a phone by scanning the website's QR code (website PR #25) |
 | #11 | Student mode: sign in, scan self-exam sheets, marks at once (website PR #29) |
+| #13 | Google Play: secrets-based signing, AAB + auto upload, in-app updates, Meta app events, Firebase Analytics/Crashlytics, new icon and app name (website PR #37: privacy page) |
 
 ## Code map
 
@@ -106,13 +117,15 @@ Code strip meanings: question paper = exam code + set; CQ strip = the exam's CQ 
 
 Sizes: OMR sheet A4, up to 100 questions, 4 options, 1-4 sets (ক খ গ ঘ), roll 3-6 digits on Shifat's Tales (the app itself reads 1-10). CQ strip 194 × 62 mm, 4 per A4; marks = hundreds·100 + tens·10 + ones + ½. Sticker 99 × 38 mm, 14 per A4 (2 × 7), English digits, 6 roll boxes and 3 marks boxes, light grey box lines so pen ink stands apart. Self-exam sheet = the site's OMR sheet with a 3-digit roll box (not read) and a QR in place of the code.
 
-## Tested so far, and open items (as of 2026-12-14)
+## Tested so far, and open items (as of 2026-12-15)
 
 - Synthetic photo results: stickers 95.6% of digits read sure and right, 4.2% shown red for the teacher, 0.15% wrong but sure (8→5, 9→7), no blank box read as a digit; CQ strips 2617 of 2617 rows right over 300 photos.
 - Nothing has been tested on a real phone with real printed paper, real pens and a real camera: OMR sheets from the site, CQ strips, stickers, QR pairing, student mode. The owner has a test checklist and will test before using it with classes.
 - Student mode has no tap-to-answer grid (the website has one); offered, not decided.
 - `README.md` stops at phase 7; QR pairing (PR #10) and student mode (PR #11) are only described here.
 - The app version in `pubspec.yaml` stays `1.0.0+1`; CI sets the real version from the run number.
+- Google Play (2026-12-15): PR #13 built in CI only (no secrets set yet, Firebase path checked with a throwaway config). Not yet done by the owner: the GitHub secrets, creating the app in Play Console, the first AAB upload by hand, store listing, Data safety, content rating, 12+ testers for 14 days (personal account rule), Meta app and Firebase project. Not tested on a phone: in-app update prompt, Meta events reaching Events Manager, Crashlytics reports. Guide for the owner: Claude Doc "OMR স্ক্যানার: Google Play-তে তোলার গাইড".
+- Phones that had the APK from adb must uninstall it once before installing from Play (Play re-signs with Google's key); local data on the phone is lost then.
 
 ## For other projects that want to use this app
 
