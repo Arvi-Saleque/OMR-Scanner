@@ -220,7 +220,7 @@ Teacher phone (device token from pairing, sent as `Authorization: Bearer omr_...
 
 Student mode (token `stu_...`):
 
-- `POST /api/omr/v1/student/login { email, password, deviceName }`, `GET /student/me`, `POST /student/logout`.
+- `POST /api/omr/v1/student/login { login, email?, password, deviceName }` (`login` = site email or student ID; `email` is also sent when it is an email, for websites without ID sign-in), `GET /student/me`, `POST /student/logout`.
 - `GET /student/self-exams`, `GET /student/self-exams/:id` (the sheet's QR is `<origin>/student/self-exams/<id>`), `POST /student/self-exams/:id/attempts { clientId, answers }` (0-3 = ক-ঘ, -1 blank, -2 more than one; the site marks it and returns right answers), `GET /student/attempts/:id`.
 - The answer key never comes to the phone; marking is on the server.
 
