@@ -102,11 +102,16 @@ class StudentState extends ChangeNotifier {
   /// website this phone is paired with in teacher mode.
   String get suggestedSite => siteUrl ?? SiteState.instance.siteUrl ?? '';
 
-  Future<void> signIn(String url, String email, String password, String deviceName) async {
+  /// [login] is the student's site email or student ID. The website turns an
+  /// ID into the account's email. `email` is sent too when it is one, so a
+  /// website that has not got ID sign-in yet still takes it.
+  Future<void> signIn(String url, String login, String password, String deviceName) async {
     final base = SiteState.normalizeUrl(url);
     if (base == null) throw const StudentException('ওয়েবসাইটের ঠিকানা ঠিক নেই (https:// দিয়ে)।');
+    final id = login.trim();
     final res = await _request('POST', base, '/api/omr/v1/student/login', body: {
-      'email': email.trim(),
+      'login': id,
+      if (id.contains('@')) 'email': id,
       'password': password,
       'deviceName': deviceName.trim(),
     });

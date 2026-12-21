@@ -6,8 +6,9 @@ import '../../../services/student_state.dart';
 import '../../theme/app_tokens.dart';
 import 'self_exam_qr_screen.dart';
 
-/// Student sign-in with the Shifat's Tale website account. The website's
-/// address can be typed or taken from a self-exam sheet's QR code.
+/// Student sign-in with the Shifat's Tale website account, by email or
+/// student ID. The website's address can be typed or taken from a self-exam
+/// sheet's QR code.
 class StudentLoginView extends StatefulWidget {
   const StudentLoginView({super.key});
   @override
@@ -16,7 +17,7 @@ class StudentLoginView extends StatefulWidget {
 
 class _StudentLoginViewState extends State<StudentLoginView> {
   late final TextEditingController _site;
-  final _email = TextEditingController();
+  final _login = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
   bool _hide = true;
@@ -31,7 +32,7 @@ class _StudentLoginViewState extends State<StudentLoginView> {
   @override
   void dispose() {
     _site.dispose();
-    _email.dispose();
+    _login.dispose();
     _password.dispose();
     super.dispose();
   }
@@ -44,8 +45,8 @@ class _StudentLoginViewState extends State<StudentLoginView> {
 
   Future<void> _submit() async {
     if (_busy) return;
-    if (_site.text.trim().isEmpty || _email.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'ওয়েবসাইট, ইমেইল আর পাসওয়ার্ড সব দাও।');
+    if (_site.text.trim().isEmpty || _login.text.trim().isEmpty || _password.text.isEmpty) {
+      setState(() => _error = 'ওয়েবসাইট, ইমেইল বা আইডি আর পাসওয়ার্ড সব দাও।');
       return;
     }
     setState(() {
@@ -53,7 +54,7 @@ class _StudentLoginViewState extends State<StudentLoginView> {
       _error = null;
     });
     try {
-      await StudentState.instance.signIn(_site.text, _email.text, _password.text, await defaultDeviceName());
+      await StudentState.instance.signIn(_site.text, _login.text, _password.text, await defaultDeviceName());
     } on StudentException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -73,7 +74,7 @@ class _StudentLoginViewState extends State<StudentLoginView> {
         Text('ছাত্র লগইন', style: t.titleLarge, textAlign: TextAlign.center),
         const SizedBox(height: AppSpace.sm),
         Text(
-          'Shifat\'s Tale ওয়েবসাইটে যে ইমেইল আর পাসওয়ার্ড দিয়ে লগইন করো, সেটাই দাও। '
+          'Shifat\'s Tale ওয়েবসাইটের ইমেইল বা স্টুডেন্ট আইডি আর পাসওয়ার্ড দাও। '
           'লগইন করলে স্যারের দেওয়া সেলফ পরীক্ষার শিট স্ক্যান করে সাথে সাথে নম্বর দেখতে পারবে।',
           style: t.bodyMedium?.copyWith(color: scheme.onSurfaceVariant, height: 1.5),
           textAlign: TextAlign.center,
@@ -96,10 +97,15 @@ class _StudentLoginViewState extends State<StudentLoginView> {
         ),
         const SizedBox(height: AppSpace.md),
         TextField(
-          controller: _email,
+          controller: _login,
           keyboardType: TextInputType.emailAddress,
-          autofillHints: const [AutofillHints.email],
-          decoration: const InputDecoration(labelText: 'ইমেইল', border: OutlineInputBorder()),
+          autocorrect: false,
+          autofillHints: const [AutofillHints.username, AutofillHints.email],
+          decoration: const InputDecoration(
+            labelText: 'ইমেইল বা স্টুডেন্ট আইডি',
+            helperText: 'আইডি ওয়েবসাইটে তোমার প্রোফাইলে লেখা আছে',
+            border: OutlineInputBorder(),
+          ),
         ),
         const SizedBox(height: AppSpace.md),
         TextField(
