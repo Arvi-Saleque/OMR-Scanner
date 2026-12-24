@@ -231,6 +231,7 @@ Student mode (token `stu_...`):
 | `lib/core/sheet_layout.dart` | `src/lib/omr/sheet-layout.ts` (line-for-line port) | `SheetConfig.layoutVersion` = `SHEET_LAYOUT_VERSION` = 1 |
 | `lib/core/paper/code_strip.dart` | `src/lib/omr/code-strip.ts`, `src/features/question-sets/lib/scan.ts` | 32 cells: guard 1 0, 20-bit code, 2-bit set, CRC-6 (x^6 + x + 1), guard 0 1 |
 | `lib/core/paper/paper_layout.dart` | `src/features/question-sets/lib/scan.ts` | |
+| `lib/core/centre_code.dart` | Effy-Tech repo: `src/lib/omr/centres.js`, `src/app/api/omr/centre/[code]/route.js` | Centre codes (2026-12-24): `GET https://www.effytechbd.com/api/omr/centre/{CODE}` → `{ok, centre:{code,name,site}}`; manual pairing and Student login accept a code or an address; the QR path is unchanged |
 | `lib/core/cq/cq_strip_layout.dart` | `src/lib/omr/cq-strip-layout.ts` (`cqStripScanLayout`) | 1 |
 | `lib/core/sticker/sticker_layout.dart` | `src/lib/omr/sticker-layout.ts` | `stickerLayoutVersion` = 1 |
 | `lib/core/pairing_qr.dart` | `src/lib/omr/pairing-qr.ts` | |

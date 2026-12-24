@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../models/self_exam.dart';
 import '../../../services/device_name.dart';
+import '../../../services/centre_lookup.dart';
 import '../../../services/student_state.dart';
 import '../../theme/app_tokens.dart';
+import '../../widgets/centre_site_resolver.dart';
 import 'self_exam_qr_screen.dart';
 
 /// Student sign-in with the Shifat's Tale website account, by email or
@@ -46,7 +48,7 @@ class _StudentLoginViewState extends State<StudentLoginView> {
   Future<void> _submit() async {
     if (_busy) return;
     if (_site.text.trim().isEmpty || _login.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'ওয়েবসাইট, ইমেইল বা আইডি আর পাসওয়ার্ড সব দাও।');
+      setState(() => _error = 'কোচিংয়ের কোড বা ওয়েবসাইট, ইমেইল বা আইডি আর পাসওয়ার্ড সব দাও।');
       return;
     }
     setState(() {
@@ -54,8 +56,13 @@ class _StudentLoginViewState extends State<StudentLoginView> {
       _error = null;
     });
     try {
-      await StudentState.instance.signIn(_site.text, _login.text, _password.text, await defaultDeviceName());
+      final site = await resolveSiteInput(context, _site.text);
+      if (site == null || !mounted) return;
+      _site.text = site;
+      await StudentState.instance.signIn(site, _login.text, _password.text, await defaultDeviceName());
     } on StudentException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } on CentreLookupException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -74,7 +81,7 @@ class _StudentLoginViewState extends State<StudentLoginView> {
         Text('ছাত্র লগইন', style: t.titleLarge, textAlign: TextAlign.center),
         const SizedBox(height: AppSpace.sm),
         Text(
-          'Shifat\'s Tale ওয়েবসাইটের ইমেইল বা স্টুডেন্ট আইডি আর পাসওয়ার্ড দাও। '
+          'তোমার কোচিংয়ের কোড, ইমেইল বা স্টুডেন্ট আইডি আর পাসওয়ার্ড দাও। '
           'লগইন করলে স্যারের দেওয়া সেলফ পরীক্ষার শিট স্ক্যান করে সাথে সাথে নম্বর দেখতে পারবে।',
           style: t.bodyMedium?.copyWith(color: scheme.onSurfaceVariant, height: 1.5),
           textAlign: TextAlign.center,
@@ -84,15 +91,15 @@ class _StudentLoginViewState extends State<StudentLoginView> {
           controller: _site,
           keyboardType: TextInputType.url,
           decoration: InputDecoration(
-            labelText: 'ওয়েবসাইট',
-            hintText: 'https://...',
+            labelText: 'কোচিংয়ের কোড বা ওয়েবসাইট',
+            hintText: 'যেমন: BASICMATH',
             border: const OutlineInputBorder(),
             suffixIcon: IconButton(
               tooltip: 'শিটের QR থেকে নাও',
               onPressed: _busy ? null : _siteFromQr,
               icon: const Icon(Icons.qr_code_scanner),
             ),
-            helperText: 'জানা না থাকলে ডানের বোতাম চেপে শিটের QR স্ক্যান করো',
+            helperText: 'কোড জানা না থাকলে ডানের বোতাম চেপে শিটের QR স্ক্যান করো',
           ),
         ),
         const SizedBox(height: AppSpace.md),

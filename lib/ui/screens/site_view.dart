@@ -6,8 +6,10 @@ import '../../core/sheet_config.dart';
 import '../../models/site_cq_exam.dart';
 import '../../models/site_exam.dart';
 import '../../services/device_name.dart';
+import '../../services/centre_lookup.dart';
 import '../../services/site_state.dart';
 import '../theme/app_tokens.dart';
+import '../widgets/centre_site_resolver.dart';
 import 'pair_qr_scan_screen.dart';
 import 'site_cq_exam_screen.dart';
 import 'site_exam_screen.dart';
@@ -193,10 +195,15 @@ class _SitePairScreenState extends State<SitePairScreen> {
       _error = null;
     });
     try {
-      await SiteState.instance.pair(_url.text, _code.text, _name.text);
+      final site = await resolveSiteInput(context, _url.text);
+      if (site == null || !mounted) return;
+      _url.text = site;
+      await SiteState.instance.pair(site, _code.text, _name.text);
       if (!mounted) return;
       Navigator.pop(context);
     } on SiteException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } on CentreLookupException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -243,8 +250,9 @@ class _SitePairScreenState extends State<SitePairScreen> {
               keyboardType: TextInputType.url,
               autocorrect: false,
               decoration: const InputDecoration(
-                labelText: 'ওয়েবসাইটের ঠিকানা',
-                hintText: 'https://...',
+                labelText: 'কোচিংয়ের কোড বা ওয়েবসাইট',
+                hintText: 'যেমন: BASICMATH',
+                helperText: 'কোচিংয়ের ছোট কোড লিখলেই হবে, পুরো ঠিকানা লাগবে না',
                 border: OutlineInputBorder(),
               ),
             ),
