@@ -12,17 +12,19 @@ const _box = PdfColor.fromInt(0xFF000000 | StickerLayout.boxGrey << 16 | Sticker
 const _faint = PdfColor.fromInt(0xFF9A9A9A);
 const _cut = PdfColor.fromInt(0xFFBBBBBB);
 
-/// Stickers as a PDF.
+/// Stickers as a PDF: the small sticker (layout 2).
 ///
-/// [single]: one sticker on a 99 x 38 mm page, to put into a document the
+/// [single]: one sticker on a 62 x 26 mm page, to put into a document the
 /// teacher prints themselves (an answer script's cover page, say).
-/// Otherwise A4 pages of 14, placed like 2 x 7 label sheets, with light cut
-/// lines for plain paper.
+/// Otherwise A4 pages of 30 (3 x 10), with light cut lines round each.
 ///
 /// [examCode]: a Shifat's Tale exam's CQ strip code; null for plain stickers.
+/// [rollDigits]: the exam's roll length (the last digits of the student ID);
+/// only that many roll boxes are printed. Null: all six.
 Future<Uint8List> buildStickerPdf({
   int? examCode,
   String title = '',
+  int? rollDigits,
   int pages = 1,
   bool single = false,
   required pw.Font regular,
@@ -30,14 +32,14 @@ Future<Uint8List> buildStickerPdf({
   TextRasterizer? rasterize,
 }) async {
   final mm = PdfPageFormat.mm;
-  final labels = StickerLayout.labels(title: title);
+  final labels = StickerLayoutV2.labels(title: title, rollDigits: rollDigits);
   final rendered = <TextLabel, RasterText?>{};
   if (rasterize != null) {
     for (final l in labels) {
       rendered[l] = await rasterize(l);
     }
   }
-  final bits = StickerLayout.stripFor(examCode);
+  final bits = StickerLayoutV2.stripFor(examCode);
 
   List<pw.Widget> sticker(Pt o, double pageH) {
     final children = <pw.Widget>[
@@ -49,10 +51,10 @@ Future<Uint8List> buildStickerPdf({
             void fill(RectMm r) => g.drawRect(px(r.x), py(r.y + r.h), r.w * mm, r.h * mm);
 
             g.setFillColor(_ink);
-            for (final r in StickerLayout.markerRects) {
+            for (final r in StickerLayoutV2.markerRects) {
               fill(r);
             }
-            final s = StickerLayout.strip;
+            final s = StickerLayoutV2.strip;
             for (var i = 0; i < bits.length; i++) {
               if (bits[i] == 0) continue;
               final c = s.center(i);
@@ -63,12 +65,12 @@ Future<Uint8List> buildStickerPdf({
             g
               ..setStrokeColor(_box)
               ..setLineWidth(StickerLayout.boxLine * mm);
-            for (final r in [...StickerLayout.roll, ...StickerLayout.marks]) {
+            for (final r in [...StickerLayoutV2.printedRoll(rollDigits ?? StickerLayoutV2.rollPlaces), ...StickerLayoutV2.marks, StickerLayoutV2.half]) {
               g
-                ..drawRRect(px(r.x), py(r.y + r.h), r.w * mm, r.h * mm, 0.8 * mm, 0.8 * mm)
+                ..drawRRect(px(r.x), py(r.y + r.h), r.w * mm, r.h * mm, 0.6 * mm, 0.6 * mm)
                 ..strokePath();
             }
-            final (x1, y, x2) = StickerLayout.signLine;
+            final (x1, y, x2) = StickerLayoutV2.signLine;
             g
               ..setStrokeColor(_faint)
               ..setLineWidth(0.2 * mm)
@@ -114,37 +116,27 @@ Future<Uint8List> buildStickerPdf({
   final doc = pw.Document(title: title.isEmpty ? 'OMR stickers' : title);
   if (single) {
     doc.addPage(pw.Page(
-      pageFormat: const PdfPageFormat(StickerLayout.w * PdfPageFormat.mm, StickerLayout.h * PdfPageFormat.mm),
+      pageFormat: const PdfPageFormat(StickerLayoutV2.w * PdfPageFormat.mm, StickerLayoutV2.h * PdfPageFormat.mm),
       margin: pw.EdgeInsets.zero,
-      build: (_) => pw.Stack(children: sticker(const Pt(0, 0), StickerLayout.h)),
+      build: (_) => pw.Stack(children: sticker(const Pt(0, 0), StickerLayoutV2.h)),
     ));
     return doc.save();
   }
 
-  // Light cut lines along the label edges (on label paper they fall on the
-  // die cuts and do not show).
+  // Light dashed cut lines round each sticker.
   final cutLines = pw.Positioned.fill(
     child: pw.CustomPaint(
       painter: (PdfGraphics g, PdfPoint size) {
-        double py(double y) => (StickerSheet.pageH - y) * mm;
+        double py(double y) => (StickerSheetV2.pageH - y) * mm;
         g
           ..setStrokeColor(_cut)
           ..setLineWidth(0.15 * mm)
-          ..setLineDashPattern([2 * mm, 2 * mm]);
-        for (var r = 0; r <= StickerSheet.rows; r++) {
-          final y = StickerSheet.top + r * StickerSheet.rowPitch;
+          ..setLineDashPattern([1.5 * mm, 1.5 * mm]);
+        for (var k = 0; k < StickerSheetV2.perPage; k++) {
+          final o = StickerSheetV2.origin(k);
           g
-            ..moveTo(0, py(y))
-            ..lineTo(StickerSheet.pageW * mm, py(y))
+            ..drawRect(o.x * mm, py(o.y + StickerLayoutV2.h), StickerLayoutV2.w * mm, StickerLayoutV2.h * mm)
             ..strokePath();
-        }
-        for (var c = 0; c < StickerSheet.cols; c++) {
-          for (final x in [StickerSheet.left + c * StickerSheet.colPitch, StickerSheet.left + c * StickerSheet.colPitch + 99.1]) {
-            g
-              ..moveTo(x * mm, py(StickerSheet.top))
-              ..lineTo(x * mm, py(StickerSheet.top + StickerSheet.rows * StickerSheet.rowPitch))
-              ..strokePath();
-          }
         }
       },
     ),
@@ -155,7 +147,7 @@ Future<Uint8List> buildStickerPdf({
       margin: pw.EdgeInsets.zero,
       build: (_) => pw.Stack(children: [
         cutLines,
-        for (var k = 0; k < StickerSheet.perPage; k++) ...sticker(StickerSheet.origin(k), StickerSheet.pageH),
+        for (var k = 0; k < StickerSheetV2.perPage; k++) ...sticker(StickerSheetV2.origin(k), StickerSheetV2.pageH),
       ]),
     ));
   }

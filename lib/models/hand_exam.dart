@@ -37,7 +37,7 @@ class HandExam {
 class HandRecord {
   final String id;
   String roll;
-  int marks;
+  num marks;
   final DateTime scannedAt;
 
   /// Boxes the teacher set by hand on the review screen (0: all read by
@@ -68,7 +68,7 @@ class HandRecord {
   factory HandRecord.fromJson(Map<String, dynamic> j) => HandRecord(
         id: j['id'] as String,
         roll: j['roll'] as String,
-        marks: j['marks'] as int,
+        marks: j['marks'] as num,
         scannedAt: DateTime.tryParse(j['scannedAt'] as String? ?? ''),
         editedCells: j['editedCells'] as int? ?? 0,
         imagePath: j['imagePath'] as String?,

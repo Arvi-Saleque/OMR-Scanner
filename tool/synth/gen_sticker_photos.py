@@ -49,7 +49,12 @@ def homog(src, dst):
     return (vt[-1] / vt[-1, -1]).reshape(3, 3)
 
 
-def render(roll, marks):
+V2 = S.get("v") == 2
+PRINTED = S.get("printedRoll", len(S["roll"]))
+ROLL_BOXES = S["roll"][len(S["roll"]) - PRINTED:]
+
+
+def render(roll, marks, half=False):
     img = Image.new("L", (round(S["w"] * R), round(S["h"] * R)), 245)
     d = ImageDraw.Draw(img)
     for (x, y, w, h) in S["markers"]:
@@ -59,7 +64,7 @@ def render(roll, marks):
         if b:
             cx, cy, c = st["x0"] + i * st["pitch"], st["y"], st["cell"] / 2
             d.rectangle([(cx - c) * R, (cy - c) * R, (cx + c) * R - 1, (cy + c) * R - 1], fill=15)
-    for (x, y, w, h) in S["roll"] + S["marks"]:
+    for (x, y, w, h) in ROLL_BOXES + S["marks"] + ([S["half"]] if V2 else []):
         d.rectangle([x * R, y * R, (x + w) * R, (y + h) * R], outline=S["boxGrey"], width=max(1, round(S["boxLine"] * R)))
     for (x, y, w, h) in S.get("text", []):  # printed labels, roughly
         d.rectangle([x * R, y * R, (x + w) * R, (y + h) * R], fill=150)
@@ -69,7 +74,7 @@ def render(roll, marks):
         x, y, w, h = box
         g = Image.fromarray(MNIST[idx])
         g = g.crop(g.getbbox())
-        sc = rng.uniform(5.0, 8.5) * R / g.height
+        sc = rng.uniform(0.5, 0.85) * h * R / g.height
         g = g.resize((max(1, round(g.width * sc)), max(1, round(g.height * sc))), Image.BILINEAR)
         t = rng.random()
         if t < 0.35:
@@ -77,8 +82,8 @@ def render(roll, marks):
         elif t < 0.55:
             g = g.filter(ImageFilter.MaxFilter(3))  # felt pen
         a = np.asarray(g, float) / 255
-        cx = (x + w / 2 + rng.uniform(-1.2, 1.2)) * R
-        cy = (y + h / 2 + rng.uniform(-1.0, 1.0)) * R
+        cx = (x + w / 2 + rng.uniform(-1.2, 1.2) * w / 8.4) * R
+        cy = (y + h / 2 + rng.uniform(-1.0, 1.0) * h / 10) * R
         x0, y0 = round(cx - a.shape[1] / 2), round(cy - a.shape[0] / 2)
         ys = slice(max(0, y0), min(ink.shape[0], y0 + a.shape[0]))
         xs = slice(max(0, x0), min(ink.shape[1], x0 + a.shape[1]))
@@ -87,6 +92,21 @@ def render(roll, marks):
     for box, idx in list(zip(S["roll"], roll)) + list(zip(S["marks"], marks)):
         if idx is not None:
             put(box, idx)
+    if half:  # a tick (or a cross) in the "½" box, by hand
+        x, y, w, h = S["half"]
+        t = Image.new("L", (round(w * R), round(h * R)), 0)
+        td = ImageDraw.Draw(t)
+        lw = max(2, round(rng.uniform(0.3, 0.6) * R))
+        j = lambda: rng.uniform(-0.15, 0.15) * w * R
+        if rng.random() < 0.7:
+            pts = [(0.2 * w * R + j(), 0.55 * h * R + j()), (0.42 * w * R + j(), 0.8 * h * R + j()), (0.85 * w * R + j(), 0.2 * h * R + j())]
+            td.line(pts, fill=255, width=lw, joint="curve")
+        else:
+            td.line([(0.2 * w * R + j(), 0.2 * h * R + j()), (0.8 * w * R + j(), 0.8 * h * R + j())], fill=255, width=lw)
+            td.line([(0.8 * w * R + j(), 0.2 * h * R + j()), (0.2 * w * R + j(), 0.8 * h * R + j())], fill=255, width=lw)
+        a = np.asarray(t, float) / 255
+        x0, y0 = round(x * R), round(y * R)
+        ink[y0:y0 + a.shape[0], x0:x0 + a.shape[1]] = np.maximum(ink[y0:y0 + a.shape[0], x0:x0 + a.shape[1]], a)
     pen = rng.uniform(40, 120)  # a blue ballpoint photographs light
     base = np.asarray(img, float)
     return base * (1 - ink) + np.minimum(base, pen) * ink
@@ -126,16 +146,30 @@ def photo(sticker):
 
 
 os.makedirs(outdir, exist_ok=True)
+NR, NM = len(S["roll"]), len(S["marks"])
 for k in range(N):
-    nroll = rng.choice([3, 4, 4, 5, 6, 6, 6])
-    roll = [rng.randrange(len(MNIST)) for _ in range(nroll)] + [None] * (6 - nroll)
-    nm = rng.choice([1, 2, 2, 2, 3])
-    marks = [rng.randrange(len(MNIST)) for _ in range(nm)] + [None] * (3 - nm)
-    if rng.random() < 0.5:
-        marks = marks[nm:] + marks[:nm]  # written in the right-hand boxes
-    jpg = photo(render(roll, marks))
+    half = False
+    if V2:
+        # the roll fills the printed boxes (the last PRINTED places); marks 1-2 digits, often a ½ tick
+        roll = [None] * (NR - PRINTED) + [rng.randrange(len(MNIST)) for _ in range(PRINTED)]
+        nm = rng.choice([1, 2, 2, 2])
+        marks = [rng.randrange(len(MNIST)) for _ in range(nm)] + [None] * (NM - nm)
+        if nm < NM and rng.random() < 0.5:
+            marks = marks[nm:] + marks[:nm]
+        half = rng.random() < 0.4
+    else:
+        nroll = rng.choice([3, 4, 4, 5, 6, 6, 6])
+        roll = [rng.randrange(len(MNIST)) for _ in range(nroll)] + [None] * (6 - nroll)
+        nm = rng.choice([1, 2, 2, 2, 3])
+        marks = [rng.randrange(len(MNIST)) for _ in range(nm)] + [None] * (3 - nm)
+        if rng.random() < 0.5:
+            marks = marks[nm:] + marks[:nm]  # written in the right-hand boxes
+    jpg = photo(render(roll, marks, half))
     name = f"{outdir}/{k:03d}"
     open(f"{name}.jpg", "wb").write(jpg)
     label = lambda i: None if i is None else int(LABELS[i])
-    json.dump({"roll": [label(i) for i in roll], "marks": [label(i) for i in marks]}, open(f"{name}.json", "w"))
+    truth = {"roll": [label(i) for i in roll], "marks": [label(i) for i in marks]}
+    if V2:
+        truth["half"] = half
+    json.dump(truth, open(f"{name}.json", "w"))
 print(f"wrote {N} photos to {outdir}")

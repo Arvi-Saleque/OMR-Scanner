@@ -20,7 +20,7 @@ CqPhotoReading scanCqPhotoGray(GrayImage photo, CqStripLayout layout, DigitModel
   final cq = findCqStrip(photo, layout);
   if (cq != null) return CqPhotoReading.strip(readCqStrip(photo, cq.$1, cq.$2, layout));
   final st = findStickerCorners(photo);
-  if (st != null) return CqPhotoReading.sticker(readSticker(photo, st.$1, st.$2, digits));
+  if (st != null) return CqPhotoReading.sticker(readSticker(photo, st.$1, st.$2, digits, geometry: st.$3));
   throw const ScanException('CQ স্ট্রিপ বা নম্বরের স্টিকার পাওয়া যায়নি। চার কোণার কালো চিহ্ন যেন ছবিতে থাকে, '
       'আর স্ট্রিপটা ফ্রেমের প্রায় পুরো চওড়া জুড়ে রাখুন।');
 }

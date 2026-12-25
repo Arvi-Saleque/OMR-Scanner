@@ -61,10 +61,24 @@ FieldValue readField(List<StickerCell> cells) {
   return FieldValue(digits, null);
 }
 
+/// The "½" box on a small sticker: ticked or not, and whether the app is sure.
+class StickerHalf {
+  final bool ticked;
+  final bool unsure;
+  final bool edited;
+  const StickerHalf({this.ticked = false, this.unsure = false, this.edited = false});
+
+  static const none = StickerHalf();
+
+  StickerHalf setByTeacher(bool t) => StickerHalf(ticked: t, edited: true);
+}
+
 /// What the review screen saves: roll and marks, or why it can't yet.
 class StickerResult {
   final String? roll;
-  final int? marks;
+
+  /// Whole marks, plus ½ when the small sticker's "½" box is ticked.
+  final num? marks;
   final List<String> problems;
   const StickerResult(this.roll, this.marks, this.problems);
 
@@ -76,9 +90,16 @@ class StickerResult {
 /// second scan of the same roll is pointed out; [maxRollDigits] (a website
 /// exam's roll length) holds back a longer roll.
 StickerResult checkSticker(List<StickerCell> roll, List<StickerCell> marks,
-    {num? fullMarks, Set<String> takenRolls = const {}, bool allowDuplicate = false, int? maxRollDigits}) {
+    {num? fullMarks,
+    Set<String> takenRolls = const {},
+    bool allowDuplicate = false,
+    int? maxRollDigits,
+    StickerHalf half = StickerHalf.none}) {
   final problems = <String>[];
-  final r = readField(roll), m = readField(marks);
+  final r = readField(roll);
+  var m = readField(marks);
+  // "½" alone: half a mark (the digit boxes left empty)
+  if (m.problem == FieldProblem.empty && half.ticked) m = const FieldValue('0', null);
   switch (r.problem) {
     case FieldProblem.empty:
       problems.add('রোল লেখা নেই।');
@@ -97,10 +118,11 @@ StickerResult checkSticker(List<StickerCell> roll, List<StickerCell> marks,
       if (r.problem != FieldProblem.unsure) problems.add('লাল ঘরগুলো দেখে ঠিক করুন।');
     case null:
   }
+  if (half.unsure) problems.add('½ ঘরে দাগ আছে কিনা দেখে ঠিক করুন।');
   final rollText = r.ok ? normalizeRoll(r.digits) : null;
-  final marksValue = m.ok ? int.parse(m.digits) : null;
+  final marksValue = m.ok && !half.unsure ? int.parse(m.digits) + (half.ticked ? 0.5 : 0) : null;
   if (marksValue != null && fullMarks != null && marksValue > fullMarks) {
-    problems.add('নম্বর $marksValue, কিন্তু পূর্ণমান ${_num(fullMarks)}। ঘরগুলো দেখে ঠিক করুন।');
+    problems.add('নম্বর ${_num(marksValue)}, কিন্তু পূর্ণমান ${_num(fullMarks)}। ঘরগুলো দেখে ঠিক করুন।');
   }
   if (rollText != null && maxRollDigits != null && rollText.length > maxRollDigits) {
     problems.add('রোল $rollText, কিন্তু এই পরীক্ষায় রোল $maxRollDigits অঙ্কের। ঘরগুলো দেখে ঠিক করুন।');
@@ -110,5 +132,8 @@ StickerResult checkSticker(List<StickerCell> roll, List<StickerCell> marks,
   }
   return StickerResult(rollText, marksValue, problems);
 }
+
+/// 12, 12.5: marks as written, without a trailing ".0".
+String formatStickerMarks(num n) => _num(n);
 
 String _num(num n) => n == n.roundToDouble() ? n.round().toString() : n.toString();

@@ -54,7 +54,7 @@ class StickerReviewScreen extends StatefulWidget {
         onSave: (r, edited, replace) async {
           await HandState.instance.saveRecord(exam,
               roll: r.roll!, marks: r.marks!, editedCells: edited, sticker: reading.sticker, replace: replace);
-          return 'রোল ${r.roll}: ${r.marks} নম্বর রাখা হলো';
+          return 'রোল ${r.roll}: ${formatStickerMarks(r.marks!)} নম্বর রাখা হলো';
         },
       );
 
@@ -65,11 +65,15 @@ class StickerReviewScreen extends StatefulWidget {
 class _StickerReviewScreenState extends State<StickerReviewScreen> {
   late final List<StickerCell> _roll = [for (final r in widget.reading.roll) StickerCell.fromReading(r)];
   late final List<StickerCell> _marks = [for (final r in widget.reading.marks) StickerCell.fromReading(r)];
+  late StickerHalf _half = widget.reading.half == null
+      ? StickerHalf.none
+      : StickerHalf(ticked: widget.reading.half!.ticked, unsure: widget.reading.half!.unsure);
   late final Future<_Pictures> _pictures = _Pictures.load(widget.reading);
   bool _replace = false;
   bool _saving = false;
 
   StickerResult get _result => checkSticker(_roll, _marks,
+      half: _half,
       fullMarks: widget.fullMarks,
       takenRolls: widget.takenRolls,
       allowDuplicate: _replace,
@@ -93,7 +97,7 @@ class _StickerReviewScreenState extends State<StickerReviewScreen> {
     final r = _result;
     if (!r.ok || _saving) return;
     setState(() => _saving = true);
-    final edited = [..._roll, ..._marks].where((c) => c.edited).length;
+    final edited = [..._roll, ..._marks].where((c) => c.edited).length + (_half.edited ? 1 : 0);
     final line = await widget.onSave(r, edited, _replace);
     if (!mounted) return;
     showSnack(context, line, success: true);
@@ -138,7 +142,7 @@ class _StickerReviewScreenState extends State<StickerReviewScreen> {
                 )
               else
                 AspectRatio(
-                  aspectRatio: 99 / 38,
+                  aspectRatio: widget.reading.geometry.w / widget.reading.geometry.h,
                   child: DecoratedBox(
                     decoration: BoxDecoration(color: s.sunken, borderRadius: BorderRadius.circular(AppRadius.md)),
                   ),
@@ -160,6 +164,13 @@ class _StickerReviewScreenState extends State<StickerReviewScreen> {
                 cells: _marks,
                 pictures: pics?.marks,
                 fill: 6,
+                half: widget.reading.half == null
+                    ? null
+                    : _HalfTile(
+                        half: _half,
+                        picture: pics?.half,
+                        onTap: () => setState(() => _half = _half.setByTeacher(!_half.ticked)),
+                      ),
                 onTap: (i) => _edit(_marks, i, pics?.marks[i], 'নম্বরের ${i + 1} নম্বর ঘর'),
               ),
               const SizedBox(height: AppSpace.xl),
@@ -212,11 +223,13 @@ class _StickerReviewScreenState extends State<StickerReviewScreen> {
 class _Pictures {
   final ui.Image sticker;
   final List<ui.Image> roll, marks;
-  _Pictures(this.sticker, this.roll, this.marks);
+  final ui.Image? half;
+  _Pictures(this.sticker, this.roll, this.marks, this.half);
 
   static Future<_Pictures> load(StickerReading r) async {
     Future<List<ui.Image>> all(List<GrayImage> g) => Future.wait(g.map(grayToUiImage));
-    return _Pictures(await grayToUiImage(r.sticker), await all(r.rollImages), await all(r.marksImages));
+    return _Pictures(await grayToUiImage(r.sticker), await all(r.rollImages), await all(r.marksImages),
+        r.halfImage == null ? null : await grayToUiImage(r.halfImage!));
   }
 }
 
@@ -231,7 +244,7 @@ class _Summary extends StatelessWidget {
       children: [
         Expanded(child: _Figure(label: 'রোল', value: result.roll ?? '—')),
         const SizedBox(width: AppSpace.md),
-        Expanded(child: _Figure(label: 'নম্বর', value: result.marks?.toString() ?? '—')),
+        Expanded(child: _Figure(label: 'নম্বর', value: result.marks == null ? '—' : formatStickerMarks(result.marks!))),
         const SizedBox(width: AppSpace.md),
         result.ok
             ? const StatusChip('ঠিক আছে', tone: ChipTone.success, icon: Icons.check)
@@ -267,25 +280,82 @@ class _BoxRow extends StatelessWidget {
   /// Lay the boxes out as if there were this many (keeps marks boxes the same
   /// size as roll boxes).
   final int? fill;
-  const _BoxRow({required this.cells, required this.pictures, required this.onTap, this.fill});
+
+  /// The small sticker's "½" box, right after the digit boxes.
+  final Widget? half;
+  const _BoxRow({required this.cells, required this.pictures, required this.onTap, this.fill, this.half});
 
   @override
   Widget build(BuildContext context) {
     final slots = fill ?? cells.length;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < slots; i++) ...[
           if (i > 0) const SizedBox(width: AppSpace.xs + 2),
           Expanded(
             child: i < cells.length
                 ? _BoxTile(cell: cells[i], picture: pictures?[i], onTap: () => onTap(i), index: i)
-                : const SizedBox.shrink(),
+                : i == cells.length && half != null
+                    ? half!
+                    : const SizedBox.shrink(),
           ),
         ],
       ],
     );
   }
 }
+
+/// The "½" box: its photo over "½" or "–". A tap turns it on or off.
+class _HalfTile extends StatelessWidget {
+  final StickerHalf half;
+  final ui.Image? picture;
+  final VoidCallback onTap;
+  const _HalfTile({required this.half, required this.picture, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final s = StatusColors.of(context);
+    final (border, chipBg, chipFg) = half.unsure
+        ? (scheme.error, s.urgentContainer, s.onUrgentContainer)
+        : half.edited
+        ? (scheme.primary, s.infoContainer, s.onInfoContainer)
+        : (scheme.outlineVariant, s.sunken, scheme.onSurface);
+    return Semantics(
+      button: true,
+      label: 'আধা নম্বরের ঘর: ${half.ticked ? 'দাগ আছে' : 'ফাঁকা'}${half.unsure ? ', নিশ্চিত নয়' : ''}',
+      child: Material(
+        color: s.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.chip),
+          side: BorderSide(color: border, width: half.unsure ? 2 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            children: [
+              AspectRatio(
+                aspectRatio: 10.4 / 12,
+                child: picture == null ? ColoredBox(color: s.sunken) : RawImage(image: picture, fit: BoxFit.contain),
+              ),
+              Container(
+                width: double.infinity,
+                color: chipBg,
+                padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+                alignment: Alignment.center,
+                child: Text(half.ticked ? '½' : '–', style: t.titleLarge?.copyWith(color: chipFg)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 
 class _BoxTile extends StatelessWidget {
   final StickerCell cell;

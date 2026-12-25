@@ -15,25 +15,38 @@ Future<(pw.Font, pw.Font)> _fonts() async => (
     );
 
 /// Short enough for the sticker's title space.
-String stickerTitle(String t) => t.length <= 22 ? t : '${t.substring(0, 21)}…';
+String stickerTitle(String t) => t.length <= 30 ? t : '${t.substring(0, 29)}…';
 
-/// A4 pages of 14 stickers (2 x 7 label sheets, or plain paper and scissors),
-/// through the phone's print dialog (which can also save a PDF).
-Future<void> printStickers({String title = '', int? examCode, int pages = 1}) async {
+/// A4 pages of 30 small stickers (plain paper and scissors), through the
+/// phone's print dialog (which can also save a PDF). [rollDigits]: how many
+/// roll boxes to print (a website exam's roll length).
+Future<void> printStickers({String title = '', int? examCode, int? rollDigits, int pages = 1}) async {
   final (regular, bold) = await _fonts();
   await Printing.layoutPdf(
     name: 'roll-marks-stickers',
     onLayout: (_) => buildStickerPdf(
-        examCode: examCode, title: stickerTitle(title), pages: pages, regular: regular, bold: bold, rasterize: rasterizeLabel),
+        examCode: examCode,
+        title: stickerTitle(title),
+        rollDigits: rollDigits,
+        pages: pages,
+        regular: regular,
+        bold: bold,
+        rasterize: rasterizeLabel),
   );
 }
 
-/// One sticker on its own 99 x 38 mm page, shared as a PDF to put on an
+/// One sticker on its own 62 x 26 mm page, shared as a PDF to put on an
 /// answer script's cover page.
-Future<void> shareSingleSticker({String title = '', int? examCode}) async {
+Future<void> shareSingleSticker({String title = '', int? examCode, int? rollDigits}) async {
   final (regular, bold) = await _fonts();
   final bytes = await buildStickerPdf(
-      examCode: examCode, title: stickerTitle(title), single: true, regular: regular, bold: bold, rasterize: rasterizeLabel);
+      examCode: examCode,
+      title: stickerTitle(title),
+      rollDigits: rollDigits,
+      single: true,
+      regular: regular,
+      bold: bold,
+      rasterize: rasterizeLabel);
   final dir = await getTemporaryDirectory();
   final f = File('${dir.path}/roll-marks-sticker.pdf');
   await f.writeAsBytes(bytes, flush: true);

@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/hand_export.dart';
 import '../../core/paper/paper_scanner.dart' show normalizeRoll;
 import '../../core/sheet_config.dart' show toBanglaNumber;
+import '../../core/sticker/sticker_values.dart' show formatStickerMarks;
 import '../../models/hand_exam.dart';
 import '../../services/hand_state.dart';
 import '../../services/scan_service.dart';
@@ -159,7 +160,7 @@ class _Totals extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final n = exam.records.length;
-    final avg = n == 0 ? 0 : exam.records.fold<int>(0, (s, r) => s + r.marks) / n;
+    final avg = n == 0 ? 0 : exam.records.fold<num>(0, (s, r) => s + r.marks) / n;
     Widget figure(String label, String value) => Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: t.bodySmall),
@@ -215,7 +216,7 @@ class _RecordTile extends StatelessWidget {
               ],
             ),
           ),
-          Text('${record.marks}', style: t.headlineSmall),
+          Text(formatStickerMarks(record.marks), style: t.headlineSmall),
         ],
       ),
     );
@@ -233,7 +234,7 @@ class _EditRecordSheet extends StatefulWidget {
 
 class _EditRecordSheetState extends State<_EditRecordSheet> {
   late final _roll = TextEditingController(text: widget.record.roll);
-  late final _marks = TextEditingController(text: '${widget.record.marks}');
+  late final _marks = TextEditingController(text: formatStickerMarks(widget.record.marks));
   final _form = GlobalKey<FormState>();
 
   @override
@@ -245,7 +246,7 @@ class _EditRecordSheetState extends State<_EditRecordSheet> {
 
   void _save() {
     if (!_form.currentState!.validate()) return;
-    HandState.instance.updateRecord(widget.record, roll: normalizeRoll(_roll.text.trim()), marks: int.parse(_marks.text.trim()));
+    HandState.instance.updateRecord(widget.record, roll: normalizeRoll(_roll.text.trim()), marks: num.parse(_marks.text.trim()));
     Navigator.pop(context);
   }
 
@@ -306,12 +307,14 @@ class _EditRecordSheetState extends State<_EditRecordSheet> {
               Expanded(
                 child: TextFormField(
                   controller: _marks,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')), LengthLimitingTextInputFormatter(5)],
                   decoration: InputDecoration(labelText: 'নম্বর', helperText: full == null ? null : 'পূর্ণমান $full'),
                   validator: (v) {
-                    final m = int.tryParse((v ?? '').trim());
-                    if (m == null) return 'নম্বর দিন';
+                    final m = num.tryParse((v ?? '').trim());
+                    if (m == null || m < 0 || (m * 2) != (m * 2).roundToDouble()) {
+                      return 'নম্বর দিন (যেমন 12 বা 12.5)';
+                    }
                     if (full != null && m > full) return 'পূর্ণমানের বেশি';
                     return null;
                   },

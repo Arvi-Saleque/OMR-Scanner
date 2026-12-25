@@ -161,6 +161,100 @@ void main() {
     });
   });
 
+  group('small sticker (layout 2)', () {
+    test('exam and plain codes carry set 2 and are told apart', () {
+      final plain = decodeStrip(StickerLayoutV2.stripFor(null))!;
+      expect(plain.setIndex, stickerV2Set);
+      expect(isPlainSticker(plain), isTrue);
+      final exam = decodeStrip(StickerLayoutV2.stripFor(4242))!;
+      expect(exam, const StripCode(4242, stickerV2Set));
+      expect(isPlainSticker(exam), isFalse);
+      expect(isStickerOfExam(exam, 4242), isTrue);
+      expect(isStickerOfExam(decodeStrip(StickerLayout.stripFor(4242))!, 4242), isTrue, reason: 'old sticker');
+      expect(isStickerOfExam(exam, 4243), isFalse);
+    });
+
+    test('everything sits on the sticker, clear of each other; boxes one line', () {
+      const L = StickerLayoutV2.w, H = StickerLayoutV2.h;
+      bool inside(RectMm r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= L && r.y + r.h <= H;
+      final s = StickerLayoutV2.strip;
+      final strip = RectMm(s.x0 - s.cell / 2, s.y - s.cell / 2, (s.cells - 1) * s.pitch + s.cell, s.cell * 2.0);
+      const g = StickerLayoutV2.readGrow;
+      final all = [...StickerLayoutV2.roll, ...StickerLayoutV2.marks, StickerLayoutV2.half];
+      final read = [for (final b in all) RectMm(b.x - g, b.y - g, b.w + 2 * g, b.h + 2 * g)];
+      for (final m in StickerLayoutV2.markerRects) {
+        expect(inside(m), isTrue);
+        expect(overlaps(m, strip), isFalse);
+        for (final b in read) {
+          expect(overlaps(m, b), isFalse);
+        }
+      }
+      for (var i = 0; i < read.length; i++) {
+        expect(inside(read[i]), isTrue, reason: 'box $i');
+        expect(overlaps(read[i], strip), isFalse);
+        expect(
+          all[i].y + all[i].h / 2,
+          closeTo(StickerLayoutV2.boxY + StickerLayoutV2.boxH / 2, 1e-9),
+          reason: 'one line',
+        );
+        for (var j = 0; j < all.length; j++) {
+          if (j != i) expect(overlaps(read[i], all[j]), isFalse, reason: 'box $i reaches box $j');
+        }
+      }
+      // a box is about one and a half times a written digit (5 mm)
+      expect(StickerLayoutV2.boxH / 5.0, inInclusiveRange(1.4, 1.7));
+      expect(StickerLayoutV2.printedRoll(3).length, 3);
+      expect(StickerLayoutV2.printedRoll(3).last, StickerLayoutV2.roll.last);
+      expect(StickerLayoutV2.rollHint(3), 'রোল: ID-র শেষ ৩ অঙ্ক');
+    });
+
+    test('A4 sheet holds 30 inside the page, none overlapping', () {
+      expect(StickerSheetV2.perPage, 30);
+      for (var k = 0; k < 30; k++) {
+        final o = StickerSheetV2.origin(k);
+        expect(o.x, greaterThanOrEqualTo(5));
+        expect(o.y, greaterThanOrEqualTo(5));
+        expect(o.x + StickerLayoutV2.w, lessThanOrEqualTo(205));
+        expect(o.y + StickerLayoutV2.h, lessThanOrEqualTo(292));
+      }
+    });
+
+    test('marks with the ½ box', () {
+      final roll = [e, e, e, d(0), d(4), d(2)];
+      var r = checkSticker(roll, [d(1), d(7)], half: const StickerHalf(ticked: true), fullMarks: 20);
+      expect(r.ok, isTrue);
+      expect(r.roll, '42');
+      expect(r.marks, 17.5);
+      r = checkSticker(roll, [e, e], half: const StickerHalf(ticked: true));
+      expect(r.marks, 0.5, reason: 'only the ½ box');
+      r = checkSticker(roll, [d(1), d(7)], half: const StickerHalf(ticked: true, unsure: true));
+      expect(r.ok, isFalse);
+      expect(r.problems.single, contains('½'));
+      r = checkSticker(roll, [d(2), d(0)], half: const StickerHalf(ticked: true), fullMarks: 20);
+      expect(r.problems.single, contains('20.5'));
+      expect(formatStickerMarks(12), '12');
+      expect(formatStickerMarks(12.5), '12.5');
+    });
+
+    test('PDF builds (sheet and single)', () async {
+      final regular = pw.Font.ttf(
+        File('assets/fonts/NotoSansBengali-Regular.ttf').readAsBytesSync().buffer.asByteData(),
+      );
+      final bold = pw.Font.ttf(File('assets/fonts/NotoSansBengali-Bold.ttf').readAsBytesSync().buffer.asByteData());
+      final sheet = await buildStickerPdf(
+        examCode: 77,
+        title: 'CT-2',
+        rollDigits: 3,
+        pages: 2,
+        regular: regular,
+        bold: bold,
+      );
+      final single = await buildStickerPdf(examCode: 77, rollDigits: 5, single: true, regular: regular, bold: bold);
+      expect(utf8.decode(sheet.sublist(0, 5), allowMalformed: true), '%PDF-');
+      expect(utf8.decode(single.sublist(0, 5), allowMalformed: true), '%PDF-');
+    });
+  });
+
   group('photo', () {
     final model = loadModel();
 
@@ -186,7 +280,7 @@ void main() {
       final photos = Directory(dir).listSync().whereType<File>().where((f) => f.path.endsWith('.jpg')).toList()
         ..sort((a, b) => a.path.compareTo(b.path));
       var digits = 0, rightSure = 0, flagged = 0, wrongSure = 0, blanks = 0, blankAsDigit = 0, digitAsBlank = 0;
-      var auto = 0, teacher = 0, silentWrong = 0, notFound = 0;
+      var auto = 0, teacher = 0, silentWrong = 0, notFound = 0, halves = 0, halfFlagged = 0, halfWrong = 0;
       final wrongNames = <String>[];
       for (final f in photos) {
         final truth = jsonDecode(File(f.path.replaceAll('.jpg', '.json')).readAsStringSync()) as Map<String, dynamic>;
@@ -199,9 +293,21 @@ void main() {
         }
         var flag = false, wrong = false;
         final pairs = [
-          for (var i = 0; i < 6; i++) (r.roll[i], truth['roll'][i] as int?),
-          for (var i = 0; i < 3; i++) (r.marks[i], truth['marks'][i] as int?),
+          for (var i = 0; i < r.roll.length; i++) (r.roll[i], truth['roll'][i] as int?),
+          for (var i = 0; i < r.marks.length; i++) (r.marks[i], truth['marks'][i] as int?),
         ];
+        final wantHalf = truth['half'] as bool?;
+        if (wantHalf != null) {
+          halves++;
+          final h = r.half!;
+          if (h.unsure) {
+            halfFlagged++;
+            flag = true;
+          } else if (h.ticked != wantHalf) {
+            halfWrong++;
+            wrong = true;
+          }
+        }
         for (final (read, want) in pairs) {
           final cell = StickerCell.fromReading(read);
           if (want == null) {
@@ -246,6 +352,9 @@ void main() {
         'digitReadAsBlank': digitAsBlank,
         'blanks': blanks,
         'blankReadAsDigit': blankAsDigit,
+        'halfBoxes': halves,
+        'halfFlagged': halfFlagged,
+        'halfWrongSure': halfWrong,
         'stickersAllAutomatic': auto,
         'stickersNeedTap': teacher,
         'stickersSilentlyWrong': silentWrong,

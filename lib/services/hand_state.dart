@@ -76,7 +76,7 @@ class HandState extends ChangeNotifier {
   /// Saves a scanned sticker. With [replace], earlier records of the same
   /// roll are removed. Returns the saved record.
   Future<HandRecord> saveRecord(HandExam exam,
-      {required String roll, required int marks, required int editedCells, GrayImage? sticker, bool replace = false}) async {
+      {required String roll, required num marks, required int editedCells, GrayImage? sticker, bool replace = false}) async {
     final id = newId();
     String? path;
     final dir = _images;
@@ -103,7 +103,7 @@ class HandState extends ChangeNotifier {
     return rec;
   }
 
-  void updateRecord(HandRecord r, {required String roll, required int marks}) {
+  void updateRecord(HandRecord r, {required String roll, required num marks}) {
     if (r.roll != roll || r.marks != marks) r.editedCells += 1;
     r
       ..roll = roll
