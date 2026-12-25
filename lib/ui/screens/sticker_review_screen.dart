@@ -346,7 +346,9 @@ class _HalfTile extends StatelessWidget {
                 color: chipBg,
                 padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
                 alignment: Alignment.center,
-                child: Text(half.ticked ? '½' : '–', style: t.titleLarge?.copyWith(color: chipFg)),
+                // "½" is not in the Bangla font
+                child: Text(half.ticked ? '½' : '–',
+                    style: t.titleLarge?.copyWith(color: chipFg, fontFamilyFallback: const ['Roboto', 'sans-serif'])),
               ),
             ],
           ),
