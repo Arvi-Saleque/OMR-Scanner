@@ -7,6 +7,7 @@ import '../../core/paper/paper_scanner.dart' show normalizeRoll;
 import '../../core/scan/omr_scanner.dart' show ScanException;
 import '../../core/sheet_config.dart' show toBanglaNumber;
 import '../../core/sticker/sticker_layout.dart';
+import '../../core/sticker/sticker_values.dart' show formatStickerMarks;
 import '../../models/site_cq_exam.dart';
 import '../../models/site_exam.dart' show SiteScanState;
 import '../../services/scan_service.dart';
@@ -71,7 +72,7 @@ class SiteCqExamScreen extends StatelessWidget {
     }
     final sticker = photo.sticker!;
     final code = sticker.code;
-    final ours = sticker.plain || (code.setIndex == stickerExamSet && code.examCode == exam.stripCode);
+    final ours = sticker.plain || isStickerOfExam(code, exam.stripCode);
     if (!ours) {
       throw const ScanException('এই স্টিকারটা অন্য পরীক্ষার। ঠিক পরীক্ষা খুলে স্ক্যান করুন।');
     }
@@ -95,7 +96,7 @@ class SiteCqExamScreen extends StatelessWidget {
               scannedAt: DateTime.now(),
               source: CqSource.sticker,
             ));
-            return 'রোল ${r.roll}: ${r.marks} নম্বর ওয়েবসাইটে যাচ্ছে';
+            return 'রোল ${r.roll}: ${formatStickerMarks(r.marks!)} নম্বর ওয়েবসাইটে যাচ্ছে';
           },
         ),
       ),
@@ -144,8 +145,8 @@ class SiteCqExamScreen extends StatelessWidget {
             actions: [
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
-                  'print' => printStickers(title: exam.name, examCode: exam.stripCode),
-                  _ => shareSingleSticker(title: exam.name, examCode: exam.stripCode),
+                  'print' => printStickers(title: exam.name, examCode: exam.stripCode, rollDigits: exam.rollDigits),
+                  _ => shareSingleSticker(title: exam.name, examCode: exam.stripCode, rollDigits: exam.rollDigits),
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'print', child: Text('এই পরীক্ষার স্টিকার প্রিন্ট (A4-এ ১৪টা)')),

@@ -16,9 +16,17 @@ class StickerReading {
   /// The sticker's code strip (a Shifat's Tale exam, or the plain sticker).
   final StripCode code;
 
-  /// The six roll boxes and three marks boxes, left to right.
+  /// Which sticker layout the photo showed.
+  final StickerGeometry geometry;
+
+  /// The roll boxes and marks boxes, left to right (layout 1: six and three;
+  /// layout 2: six roll places, of which the unprinted read empty, and two).
   final List<DigitReading> roll;
   final List<DigitReading> marks;
+
+  /// The "½" box (layout 2), or null.
+  final TickReading? half;
+  final GrayImage? halfImage;
 
   /// Each box as photographed (straightened, a little beyond its line), to
   /// show the teacher next to what was read.
@@ -28,7 +36,8 @@ class StickerReading {
   /// The whole sticker, straightened, to keep with the result.
   final GrayImage sticker;
 
-  const StickerReading(this.code, this.roll, this.marks, this.rollImages, this.marksImages, this.sticker);
+  const StickerReading(this.code, this.roll, this.marks, this.rollImages, this.marksImages, this.sticker,
+      {required this.geometry, this.half, this.halfImage});
 
   bool get plain => isPlainSticker(code);
 }
@@ -52,33 +61,73 @@ StickerReading scanSticker(GrayImage photo, DigitModel model) {
         ? 'স্টিকারের উপরের কোড পড়া যায়নি। স্টিকারটা সোজা করে, আলোতে রেখে আবার ছবি তুলুন।'
         : 'স্টিকারের চার কোণার কালো চিহ্ন পাওয়া যায়নি। স্টিকারটা ফ্রেমের প্রায় পুরো চওড়া জুড়ে রাখুন।');
   }
-  final (code, pts) = found;
-  return readSticker(photo, code, pts, model);
+  final (code, pts, geometry) = found;
+  return readSticker(photo, code, pts, model, geometry: geometry);
 }
 
 /// Reads a sticker already found at [pts] (its corner centres, top-left first).
-StickerReading readSticker(GrayImage photo, StripCode code, List<Pt> pts, DigitModel model) {
-  final h = Homography.fromPoints(StickerLayout.markers, pts);
-  final rollImages = [for (final r in StickerLayout.roll) stickerBoxImage(photo, h, r)];
-  final marksImages = [for (final r in StickerLayout.marks) stickerBoxImage(photo, h, r)];
+StickerReading readSticker(
+  GrayImage photo,
+  StripCode code,
+  List<Pt> pts,
+  DigitModel model, {
+  StickerGeometry? geometry,
+}) {
+  final g = geometry ?? stickerV1;
+  final h = Homography.fromPoints(g.markers, pts);
+  final rollImages = [for (final r in g.roll) stickerBoxImage(photo, h, r, grow: g.readGrow)];
+  final marksImages = [for (final r in g.marks) stickerBoxImage(photo, h, r, grow: g.readGrow)];
   DigitReading read(GrayImage box) => readDigitBox(evenLighting(box, (3 * stickerBoxPxPerMm).round()), model);
+  final half = g.half;
+  final halfImage = half == null ? null : stickerBoxImage(photo, h, half, grow: 0.4);
   return StickerReading(
     code,
     [for (final b in rollImages) read(b)],
     [for (final b in marksImages) read(b)],
     rollImages,
     marksImages,
-    stickerBoxImage(photo, h, const RectMm(0, 0, StickerLayout.w, StickerLayout.h),
-        pxPerMm: stickerKeepPxPerMm, grow: 0),
+    stickerBoxImage(photo, h, RectMm(0, 0, g.w, g.h), pxPerMm: stickerKeepPxPerMm, grow: 0),
+    geometry: g,
+    half: half == null ? null : readTick(stickerBoxImage(photo, h, _inside(half, 0.6), grow: 0)),
+    halfImage: halfImage,
   );
 }
 
-/// The sticker's code and its corner centres in the photo (top-left first,
-/// as printed), or null when no sticker is found.
-(StripCode, List<Pt>)? findStickerCorners(GrayImage photo) =>
-    findCodedCorners(photo, StickerLayout.markers, StickerLayout.strip);
+RectMm _inside(RectMm r, double by) => RectMm(r.x + by, r.y + by, r.w - 2 * by, r.h - 2 * by);
 
-/// One box from the photo, grown by [StickerLayout.readGrow] all round.
+/// The sticker's code, its corner centres in the photo (top-left first, as
+/// printed) and its layout, or null when no sticker is found. The small
+/// layout is tried first; a strip read with one layout's geometry must carry
+/// that layout's set, so the two are never mixed up.
+(StripCode, List<Pt>, StickerGeometry)? findStickerCorners(GrayImage photo) {
+  for (final g in stickerGeometries) {
+    final r = findCodedCorners(photo, g.markers, g.strip, accept: (c) => g.sets.contains(c.setIndex));
+    if (r != null) return (r.$1, r.$2, g);
+  }
+  return null;
+}
+
+/// Whether the "½" box is ticked: the share of pen-dark pixels inside its
+/// line. A tick or a cross covers far more than the paper's specks.
+class TickReading {
+  final bool ticked;
+  final bool unsure;
+  const TickReading(this.ticked, {this.unsure = false});
+}
+
+TickReading readTick(GrayImage inner) {
+  final g = evenLighting(inner, (2 * stickerBoxPxPerMm).round());
+  var dark = 0;
+  for (final v in g.data) {
+    if (v < 150) dark++;
+  }
+  final share = dark / math.max(g.data.length, 1);
+  if (share >= 0.06) return const TickReading(true);
+  if (share >= 0.025) return const TickReading(true, unsure: true);
+  return const TickReading(false);
+}
+
+/// One box from the photo, grown by [grow] mm all round.
 GrayImage stickerBoxImage(GrayImage photo, Homography h, RectMm box,
     {double pxPerMm = stickerBoxPxPerMm, double grow = StickerLayout.readGrow}) {
   final x0 = box.x - grow, y0 = box.y - grow;

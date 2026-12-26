@@ -14,13 +14,14 @@ import 'marker_detector.dart';
 /// four squares is tried. When something else in the photo shows dark
 /// squares too (another sticker, a question paper's corners), every four of
 /// them are tried.
-(StripCode, List<Pt>)? findCodedCorners(GrayImage photo, List<Pt> markers, StripLayout strip, {int maxQuads = 60}) {
+(StripCode, List<Pt>)? findCodedCorners(GrayImage photo, List<Pt> markers, StripLayout strip,
+    {int maxQuads = 60, bool Function(StripCode)? accept}) {
   (StripCode, List<Pt>)? tryQuad(List<Pt> found) {
     for (var rot = 0; rot < 4; rot++) {
       final pts = [for (var i = 0; i < 4; i++) found[(i + rot) % 4]];
       final h = Homography.fromPoints(markers, pts);
       final code = decodeStrip(readStripBits(photo, h, strip));
-      if (code != null) return (code, pts);
+      if (code != null && (accept == null || accept(code))) return (code, pts);
     }
     return null;
   }
