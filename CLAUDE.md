@@ -75,7 +75,7 @@ This is the hand-over for whichever session finishes the Play Store work. The ow
 
 Version rule: every Play upload needs a higher build number. 1.0.41 (41) was built but never uploaded to Play. The next upload is 1.0.42 (42), then 43, 44 and so on; keep the name `1.0.N` with build number `N`.
 
-The next build must include the Supabase values so the "প্রশ্নপত্র (অনলাইন)" tab works for Play's reviewers. They come from Effy Tech's Supabase project > Project Settings > API (Project URL and the anon / publishable key). The owner types them into the command on their PC; they are not put in the repo or chat. Until Meta is set up, `META_ENABLED` stays `false`.
+PRs #16-#18 (student ID sign-in, centre codes, small stickers) changed no dependency, Android setting or dart-define, so these commands still hold. The next build must include the Supabase values so the "প্রশ্নপত্র (অনলাইন)" tab works for Play's reviewers. They come from Effy Tech's own Supabase project (ref `doinvqmxpdrmdqmbpovq`, the one in Effy-Tech's `.env.local.example`, holding `qs_teachers` and `qs_exam_sets`; not Musa sir's `musa-sir-coaching-dev`) > Project Settings > API (Project URL and the anon / publishable key). The owner types them into the command on their PC; they are not put in the repo or chat. Until Meta is set up, `META_ENABLED` stays `false`.
 
 ```powershell
 cd "D:\work\app development\OMR-Scanner"
@@ -102,18 +102,18 @@ Phones that have an adb-installed APK must uninstall it once before installing f
 
 ### App access: reviewer sign-in texts (English, under Play's 500 characters)
 
-Where sign-in is needed: "OMR শিট" and "হাতে লেখা নম্বর" need none. "প্রশ্নপত্র (অনলাইন)" needs an Effy Tech teacher account (only teachers listed in `qs_teachers`). "আমি ছাত্র" (student mode, screen "ছাত্র লগইন") needs a Shifat's Tales student account plus the site address. The "Shifat's Tale" tab pairs with a code shown on the website, which reviewers cannot get. Reviewers cannot create accounts, so the owner makes the two test accounts and types the email and password only into Play Console. The declaration checkbox ("Sign in details ... provide full access ...") is the owner's to tick or leave.
+Where sign-in is needed: "OMR শিট" and "হাতে লেখা নম্বর" need none. "প্রশ্নপত্র (অনলাইন)" needs an Effy Tech teacher account (only teachers listed in `qs_teachers`). "আমি ছাত্র" (student mode, screen "ছাত্র লগইন") needs a Shifat's Tales student account (email or student ID, PR #16) plus the centre code SHIFAT or the site address (PR #17). The centre code is checked at `https://www.effytechbd.com/api/omr/centre/{CODE}` (list in Effy-Tech `src/lib/omr/centres.js`: SHIFAT = shifatstales.com, BASICMATH = basicmathkhl.com; Effy-Tech PR #142), so that route must be live for the reviewer. The "Shifat's Tale" tab pairs with a code shown on the website, which reviewers cannot get. Reviewers cannot create accounts, so the owner makes the two test accounts and types the email and password only into Play Console. The declaration checkbox ("Sign in details ... provide full access ...") is the owner's to tick or leave.
 
-Set 1, Name `Teacher account` (430 characters):
-
-```
-Most of the app needs no sign-in: the "OMR শিট" (OMR sheet) and "হাতে লেখা নম্বর" (Handwritten marks) tabs scan printed sheets offline. Teacher login: open the "প্রশ্নপত্র (অনলাইন)" (Question papers online) tab, tap "লগইন" (Login), type the email and password above into "ইমেইল" (Email) and "পাসওয়ার্ড" (Password), tap "লগইন". The "Shifat's Tale" tab pairs only with one partner school's website, using a code shown to its staff.
-```
-
-Set 2, Name `Student account` (369 characters; check that students sign in at this address):
+Set 1, Name `Teacher account` (438 characters):
 
 ```
-Student mode: on the home screen tap "আমি ছাত্র" (I am a student). In "ওয়েবসাইট" (Website) type https://shifatstales.com, then type the email and password above into "ইমেইল" (Email) and "পাসওয়ার্ড" (Password) and tap "লগইন" (Login). The screen "সেলফ পরীক্ষা" (Self exams) then lists practice exams. Scanning a self-exam sheet needs the printed sheet with its QR code.
+Most of the app needs no sign-in: the "OMR শিট" (OMR sheet) and "হাতে লেখা নম্বর" (Handwritten marks) tabs scan printed sheets offline. Teacher login: open the "প্রশ্নপত্র (অনলাইন)" (Question papers online) tab, tap "লগইন" (Login), type the email and password above into "ইমেইল" (Email) and "পাসওয়ার্ড" (Password), tap "লগইন". The "Shifat's Tale" tab pairs only with partner coaching centres' websites, using a code shown to their staff.
+```
+
+Set 2, Name `Student account` (423 characters; since PR #16/#17 the field takes a centre code, and SHIFAT is Shifat's Tales):
+
+```
+Student mode: on the home screen tap "আমি ছাত্র" (I am a student). In "কোচিংয়ের কোড বা ওয়েবসাইট" (Centre code or website) type SHIFAT, in "ইমেইল বা স্টুডেন্ট আইডি" (Email or student ID) type the email above, in "পাসওয়ার্ড" (Password) the password, then tap "লগইন" (Login) and "হ্যাঁ" (Yes) to confirm the centre. "সেলফ পরীক্ষা" (Self exams) then lists practice exams. Scanning one needs its printed sheet with a QR code.
 ```
 
 ### Play Console answers (from the code; the owner reads and submits each form, since submitting is their declaration)
@@ -133,12 +133,13 @@ Data safety: collects data Yes; encrypted in transit Yes (HTTPS); no account cre
 | Data type | Collected | Shared | Why |
 | --- | --- | --- | --- |
 | Personal info > Email address | Yes | No | Account management, App functionality |
+| Personal info > User IDs (student ID for sign-in, since PR #16) | Yes | No | Account management, App functionality |
 | App activity > Other user-generated content (scan results, marks) | Yes | No | App functionality |
 | App activity > App interactions | Yes | Yes (Meta) | Analytics |
 | App info and performance > Crash logs, Diagnostics | Yes | No | Analytics |
 | Device or other IDs | Yes | Yes (Meta) | Analytics, Advertising or marketing |
 
-If new data is ever sent anywhere, update the privacy page and this form first.
+A typed centre code goes to effytechbd.com on its own (no personal data) and needs no Data safety row. If new data is ever sent anywhere, update the privacy page and this form first. The privacy page lines for student ID and centre codes: Effy-Tech PR #146.
 
 Store listing (Grow users > Store presence > Main store listing; Bengali first, then add English en-US under Store settings > Manage translations):
 
